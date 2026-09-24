@@ -1,41 +1,56 @@
 import Link from "next/link";
+import { WeekCalendar } from "@/components/week-calendar";
+import { getOccurrences } from "@/lib/calendar";
 import { requireUser } from "@/lib/dal";
+import { addDays, fromKey, isDateKey, startOfWeek } from "@/lib/dates";
 import { db } from "@/lib/db";
+import { formatMoney, todayInput } from "@/lib/format";
 
-export default async function DashboardPage() {
+export default async function DashboardPage(props: PageProps<"/">) {
   const user = await requireUser();
+  const sp = await props.searchParams;
+  const today = todayInput();
+  const weekStart = startOfWeek(fromKey(isDateKey(sp.week) ? sp.week : today));
 
-  const [students, sessions, buyers, openLeads] = await Promise.all([
+  const [occurrences, students, buyers, openOrders, balances] = await Promise.all([
+    getOccurrences(db, { from: weekStart, to: addDays(weekStart, 6) }),
     db.student.count({ where: { active: true } }),
-    // Classes only; wheel slots run inside them
-    db.classSession.count({ where: { active: true, parentSessionId: null } }),
     db.buyer.count(),
-    db.lead.count({ where: { status: { in: ["NEW", "CONTACTED", "TRIAL_BOOKED"] } } }),
+    db.order.count({ where: { status: { in: ["PENDING", "PAID"] } } }),
+    db.balanceEntry.groupBy({ by: ["studentId"], _sum: { amount: true } }),
   ]);
+
+  const owing = balances.filter((b) => Number(b._sum.amount ?? 0) > 0);
+  const totalOwed = owing.reduce((sum, b) => sum + Number(b._sum.amount), 0);
 
   const stats = [
     { label: "Ενεργοί μαθητές", value: students, href: "/students" },
-    { label: "Εβδομαδιαία τμήματα", value: sessions, href: "/classes" },
+    { label: `Οφειλές μαθητών (${owing.length})`, value: formatMoney(totalOwed), href: "/students" },
     { label: "Αγοραστές", value: buyers, href: "/buyers" },
-    { label: "Ανοιχτά leads", value: openLeads, href: "/inbox" },
+    { label: "Ανοιχτές παραγγελίες", value: openOrders, href: "/orders?status=PENDING" },
   ];
 
   return (
-    <div>
-      <h1 className="mb-1 text-2xl font-semibold">Καλώς ήρθες, {user.name}</h1>
-      <p className="mb-8 text-stone-500">Xenaki Ceramic Art & Design · Ηλιούπολη</p>
-      <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+    <div className="space-y-6">
+      <div>
+        <h1 className="text-2xl font-semibold">Καλώς ήρθες, {user.name}</h1>
+        <p className="text-stone-500">Xenaki Ceramic Art & Design · Ηλιούπολη</p>
+      </div>
+
+      <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
         {stats.map((s) => (
           <Link
             key={s.label}
             href={s.href}
-            className="rounded-lg border border-stone-200 bg-white p-5 hover:border-stone-400"
+            className="rounded-lg border border-stone-200 bg-white px-4 py-3 hover:border-stone-400"
           >
-            <p className="text-sm text-stone-500">{s.label}</p>
-            <p className="mt-1 text-3xl font-semibold">{s.value}</p>
+            <p className="text-xs text-stone-500">{s.label}</p>
+            <p className="text-xl font-semibold">{s.value}</p>
           </Link>
         ))}
       </div>
+
+      <WeekCalendar weekStart={weekStart} today={today} occurrences={occurrences} />
     </div>
   );
 }

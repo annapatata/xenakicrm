@@ -1,12 +1,88 @@
-import { ComingSoon } from "@/components/coming-soon";
+import Link from "next/link";
+import type { Prisma } from "@/generated/prisma/client";
+import { Badge, EmptyState, LinkButton, PageHeader, SearchBar, Table, Td, inputClass, linkClass } from "@/components/ui";
 import { requireUser } from "@/lib/dal";
+import { db } from "@/lib/db";
+import { formatMoney, fullName } from "@/lib/format";
+import { getBalances } from "@/lib/students";
 
-export default async function StudentsPage() {
+const STATUS_FILTERS = { active: "Ενεργοί", inactive: "Ανενεργοί", all: "Όλοι" } as const;
+
+export default async function StudentsPage(props: PageProps<"/students">) {
   await requireUser();
+  const sp = await props.searchParams;
+  const q = typeof sp.q === "string" ? sp.q.trim() : "";
+  const status = typeof sp.status === "string" && sp.status in STATUS_FILTERS ? sp.status : "active";
+
+  const where: Prisma.StudentWhereInput = {};
+  if (status !== "all") where.active = status === "active";
+  if (q) {
+    where.OR = [
+      { firstName: { contains: q, mode: "insensitive" } },
+      { lastName: { contains: q, mode: "insensitive" } },
+      { email: { contains: q, mode: "insensitive" } },
+      { phone: { contains: q } },
+      { parentName: { contains: q, mode: "insensitive" } },
+    ];
+  }
+
+  const students = await db.student.findMany({
+    where,
+    include: { _count: { select: { enrollments: { where: { status: "ACTIVE" } } } } },
+    orderBy: [{ lastName: "asc" }, { firstName: "asc" }],
+  });
+  const balances = await getBalances(students.map((s) => s.id));
+
   return (
-    <ComingSoon
-      title="Μαθητές"
-      description="Λίστα μαθητών, εγγραφές σε τμήματα, υπόλοιπο λογαριασμού, πληρωμές και αναπληρώσεις."
-    />
+    <div>
+      <PageHeader
+        title="Μαθητές"
+        subtitle={`${students.length} ${students.length === 1 ? "μαθητής" : "μαθητές"}`}
+        actions={<LinkButton href="/students/new">+ Νέος μαθητής</LinkButton>}
+      />
+      <SearchBar placeholder="Όνομα, email, τηλέφωνο..." q={q}>
+        <select name="status" defaultValue={status} className={`${inputClass} w-auto`}>
+          {Object.entries(STATUS_FILTERS).map(([value, label]) => (
+            <option key={value} value={value}>
+              {label}
+            </option>
+          ))}
+        </select>
+      </SearchBar>
+
+      <Table
+        head={["Ονοματεπώνυμο", "Τηλέφωνο", "Email", "Τμήματα", "Υπόλοιπο"]}
+        empty={students.length === 0 && <EmptyState>Δεν βρέθηκαν μαθητές.</EmptyState>}
+      >
+        {students.map((s) => {
+          const balance = balances.get(s.id) ?? 0;
+          return (
+            <tr key={s.id} className="hover:bg-stone-50">
+              <Td>
+                <Link href={`/students/${s.id}`} className={linkClass}>
+                  {fullName(s)}
+                </Link>
+                {s.isChild && (
+                  <span className="ml-2">
+                    <Badge tone="blue">Παιδί</Badge>
+                  </span>
+                )}
+                {!s.active && (
+                  <span className="ml-2">
+                    <Badge>Ανενεργός</Badge>
+                  </span>
+                )}
+              </Td>
+              <Td>{s.phone ?? s.parentPhone ?? "—"}</Td>
+              <Td>{s.email ?? "—"}</Td>
+              <Td>{s._count.enrollments}</Td>
+              <Td className={balance > 0 ? "font-medium text-red-700" : balance < 0 ? "text-emerald-700" : ""}>
+                {formatMoney(balance)}
+              </Td>
+            </tr>
+          );
+        })}
+      </Table>
+    </div>
   );
 }

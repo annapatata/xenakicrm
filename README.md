@@ -37,6 +37,7 @@ Log in with `SEED_ADMIN_EMAIL` / `SEED_ADMIN_PASSWORD` from `.env`. The seed is 
 | `npm run build` | Production build |
 | `npm run db:migrate` | Create/apply a migration after editing `prisma/schema.prisma` |
 | `npm run db:seed` | Load reference data (`prisma/seed.ts`) |
+| `npm run db:seed:sample` | Dev only: fake students, buyers, products, orders (skips if students exist) |
 | `npm run db:studio` | Browse the database in Prisma Studio |
 
 ## Project layout

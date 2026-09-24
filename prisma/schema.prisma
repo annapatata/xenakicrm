@@ -58,6 +58,7 @@ model CourseType {
   notes          String?
   active         Boolean        @default(true)
   sessions       ClassSession[]
+  lessons        Lesson[]
 }
 
 model ClassSession {
@@ -78,10 +79,9 @@ model ClassSession {
   childSessions   ClassSession[] @relation("SessionNesting")
   active          Boolean        @default(true)
 
-  enrollments     Enrollment[]
-  makeupsMissed   Makeup[]      @relation("MakeupOriginal")
-  makeupsAttended Makeup[]      @relation("MakeupTarget")
-  trialLessons    TrialLesson[]
+  enrollments  Enrollment[]
+  lessons      Lesson[]
+  trialLessons TrialLesson[]
 
   @@unique([courseTypeId, dayOfWeek, startMinute])
 }
@@ -110,7 +110,7 @@ model Student {
 
   enrollments    Enrollment[]
   balanceEntries BalanceEntry[]
-  makeups        Makeup[]
+  attendances    LessonAttendee[]
   trialLessons   TrialLesson[]
   convertedFrom  Lead[]
 
@@ -144,21 +144,68 @@ model Enrollment {
   @@index([sessionId, status])
 }
 
-// Αναπλήρωση: valid within the same calendar month, into another session
-model Makeup {
-  id                String       @id @default(cuid())
-  studentId         String
-  student           Student      @relation(fields: [studentId], references: [id], onDelete: Cascade)
-  originalSessionId String
-  originalSession   ClassSession @relation("MakeupOriginal", fields: [originalSessionId], references: [id])
-  missedDate        DateTime     @db.Date
-  makeupSessionId   String
-  makeupSession     ClassSession @relation("MakeupTarget", fields: [makeupSessionId], references: [id])
-  makeupDate        DateTime     @db.Date
-  notes             String?
-  createdAt         DateTime     @default(now())
+// ---------------------------------------------------------------------------
+// Lessons on specific dates (calendar + attendance)
+// ---------------------------------------------------------------------------
 
-  @@index([makeupSessionId, makeupDate])
+// A lesson on a specific date. Weekly classes are shown from ClassSession without a row;
+// a row is created the first time something is recorded for that date (attendance,
+// absence, makeup, cancellation). One-off events are rows with no sessionId.
+model Lesson {
+  id           String           @id @default(cuid())
+  sessionId    String?
+  session      ClassSession?    @relation(fields: [sessionId], references: [id])
+  courseTypeId String?
+  courseType   CourseType?      @relation(fields: [courseTypeId], references: [id])
+  // Events only: e.g. "Workshop raku"
+  title        String?
+  date         DateTime         @db.Date
+  startMinute  Int
+  endMinute    Int
+  capacity     Int
+  cancelled    Boolean          @default(false)
+  notes        String?
+  attendees    LessonAttendee[]
+  createdAt    DateTime         @default(now())
+  updatedAt    DateTime         @updatedAt
+
+  @@unique([sessionId, date])
+  @@index([date])
+}
+
+enum AttendeeRole {
+  // Enrolled in the weekly class (a row exists only once attendance is recorded)
+  REGULAR
+  // Making up a missed lesson (αναπλήρωση)
+  MAKEUP
+  // Signed up for a one-off event
+  EVENT
+}
+
+enum AttendanceStatus {
+  EXPECTED
+  PRESENT
+  ABSENT
+}
+
+model LessonAttendee {
+  id          String           @id @default(cuid())
+  lessonId    String
+  lesson      Lesson           @relation(fields: [lessonId], references: [id], onDelete: Cascade)
+  studentId   String
+  student     Student          @relation(fields: [studentId], references: [id], onDelete: Cascade)
+  role        AttendeeRole
+  status      AttendanceStatus @default(EXPECTED)
+  // For MAKEUP rows: the REGULAR absence this makes up
+  makeupForId String?          @unique
+  makeupFor   LessonAttendee?  @relation("MakeupLink", fields: [makeupForId], references: [id], onDelete: Cascade)
+  makeup      LessonAttendee?  @relation("MakeupLink")
+  notes       String?
+  createdAt   DateTime         @default(now())
+  updatedAt   DateTime         @updatedAt
+
+  @@unique([lessonId, studentId])
+  @@index([studentId])
 }
 
 enum TrialOutcome {
@@ -201,9 +248,12 @@ model BalanceEntry {
   type        LedgerType
   date        DateTime   @default(now()) @db.Date
   description String?
+  // Billing period for recurring charges: "2026-09" (monthly fee) or "2026" (annual registration)
+  period      String?
   createdAt   DateTime   @default(now())
 
   @@index([studentId, date])
+  @@index([studentId, type, period])
 }
 
 // ---------------------------------------------------------------------------
