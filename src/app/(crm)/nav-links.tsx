@@ -13,7 +13,7 @@ const LINKS = [
   { href: "/inbox", label: "Εισερχόμενα" },
 ];
 
-export function NavLinks() {
+export function NavLinks({ badges = {} }: { badges?: Record<string, number> }) {
   const pathname = usePathname();
 
   return (
@@ -24,11 +24,14 @@ export function NavLinks() {
           <Link
             key={link.href}
             href={link.href}
-            className={`rounded-md px-3 py-2 text-sm ${
+            className={`flex items-center justify-between rounded-md px-3 py-2 text-sm ${
               active ? "bg-stone-800 font-medium text-white" : "text-stone-700 hover:bg-stone-200"
             }`}
           >
             {link.label}
+            {badges[link.href] ? (
+              <span className="rounded-full bg-amber-500 px-1.5 text-xs font-semibold text-white">{badges[link.href]}</span>
+            ) : null}
           </Link>
         );
       })}

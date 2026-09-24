@@ -29,6 +29,18 @@ npm run dev                 # http://localhost:3000
 
 Log in with `SEED_ADMIN_EMAIL` / `SEED_ADMIN_PASSWORD` from `.env`. The seed is safe to re-run and never overwrites an existing admin password.
 
+## Email (Εισερχόμενα)
+
+The CRM reads a mailbox over IMAP, keeps only studio-related emails, and drafts replies from the live prices and schedule. Nothing is sent until someone presses **Αποστολή**.
+
+1. Gmail (for testing): turn on 2-Step Verification, then create an **App password** at Google Account → Security → App passwords.
+2. In `.env` set `MAIL_USER` (the address) and `MAIL_PASSWORD` (the app password), then restart the app.
+3. Open **Εισερχόμενα** and press **Συγχρονισμός**. The first sync reads the last `MAIL_SYNC_DAYS` days.
+
+Switching to info@ceramicdesign.gr later: change `MAIL_USER` / `MAIL_PASSWORD` (and the `MAIL_IMAP_*` / `MAIL_SMTP_*` hosts if it isn't hosted on Google), restart, and sync.
+
+Privacy: personal emails are classified in memory; only sender, subject and date are kept, visible to admins under "Φιλτραρισμένα". The classifier is rule-based (`src/lib/mail/classify.ts`) and can be replaced with an AI classifier later.
+
 ## Useful scripts
 
 | Script | What it does |

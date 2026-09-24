@@ -113,6 +113,7 @@ model Student {
   attendances    LessonAttendee[]
   trialLessons   TrialLesson[]
   convertedFrom  Lead[]
+  messages       Message[]
 
   @@index([email])
   @@index([lastName, firstName])
@@ -261,7 +262,7 @@ model BalanceEntry {
 // ---------------------------------------------------------------------------
 
 model Buyer {
-  id            String   @id @default(cuid())
+  id            String    @id @default(cuid())
   firstName     String
   lastName      String
   email         String?
@@ -269,10 +270,11 @@ model Buyer {
   address       String?
   zipCode       String?
   notes         String?
-  createdAt     DateTime @default(now())
-  updatedAt     DateTime @updatedAt
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
   orders        Order[]
   convertedFrom Lead[]
+  messages      Message[]
 
   @@index([email])
 }
@@ -367,10 +369,112 @@ model Lead {
   buyerId      String?
   buyer        Buyer?        @relation(fields: [buyerId], references: [id])
   trialLessons TrialLesson[]
+  messages     Message[]
   createdAt    DateTime      @default(now())
   updatedAt    DateTime      @updatedAt
 
   @@index([email])
+}
+
+// ---------------------------------------------------------------------------
+// Messages (email now; Viber / Instagram / Facebook later use the same table)
+// ---------------------------------------------------------------------------
+
+enum MessageCategory {
+  SCHEDULE
+  CLASS_INFO
+  PRICES
+  WHEEL
+  CHILDREN
+  TRIAL_REQUEST
+  PRODUCT_INQUIRY
+  ORDER
+  COLLABORATION
+}
+
+enum MessageStatus {
+  NEW
+  DRAFTED
+  REPLIED
+  IGNORED
+}
+
+model Message {
+  id         String   @id @default(cuid())
+  channel    Channel
+  // Dedup key per channel: the email Message-ID header (or mailbox+uid if missing)
+  externalId String
+  mailbox    String?
+  uid        Int?
+  fromEmail  String?
+  fromName   String?
+  toEmail    String?
+  subject    String?
+  // Only kept for studio-related messages; personal mail is classified in memory and discarded
+  bodyText   String?
+  receivedAt DateTime
+  // Email threading headers, used to reply in the same thread
+  inReplyTo  String?
+  references String?
+
+  isStudio           Boolean
+  categories         MessageCategory[]
+  // Why the classifier decided this (matched keywords etc.), shown to staff
+  reasons            String[]
+  // Set when a person corrected the classifier
+  manuallyClassified Boolean           @default(false)
+  status             MessageStatus     @default(NEW)
+
+  studentId String?
+  student   Student? @relation(fields: [studentId], references: [id])
+  buyerId   String?
+  buyer     Buyer?   @relation(fields: [buyerId], references: [id])
+  leadId    String?
+  lead      Lead?    @relation(fields: [leadId], references: [id])
+
+  drafts    ReplyDraft[]
+  createdAt DateTime     @default(now())
+  updatedAt DateTime     @updatedAt
+
+  @@unique([channel, externalId])
+  @@index([isStudio, receivedAt])
+  @@index([fromEmail])
+}
+
+enum DraftStatus {
+  DRAFT
+  SENT
+  DISCARDED
+}
+
+model ReplyDraft {
+  id            String      @id @default(cuid())
+  messageId     String
+  message       Message     @relation(fields: [messageId], references: [id], onDelete: Cascade)
+  toEmail       String
+  subject       String
+  body          String
+  // Which template produced it (null = written by hand)
+  template      String?
+  status        DraftStatus @default(DRAFT)
+  sentAt        DateTime?
+  sentBy        String?
+  // Message-ID of the sent email
+  sentMessageId String?
+  error         String?
+  createdAt     DateTime    @default(now())
+  updatedAt     DateTime    @updatedAt
+
+  @@index([messageId])
+}
+
+// Where the last mailbox sync stopped (IMAP UIDs are only valid for one UIDVALIDITY)
+model MailSyncState {
+  mailbox     String   @id
+  uidValidity BigInt
+  lastUid     Int
+  lastSyncAt  DateTime
+  lastError   String?
 }
 
 // ---------------------------------------------------------------------------
