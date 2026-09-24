@@ -1,0 +1,334 @@
+generator client {
+  provider = "prisma-client"
+  output   = "../src/generated/prisma"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+// ---------------------------------------------------------------------------
+// Users (CRM logins)
+// ---------------------------------------------------------------------------
+
+enum Role {
+  ADMIN
+  STAFF
+}
+
+model User {
+  id           String   @id @default(cuid())
+  email        String   @unique
+  name         String
+  passwordHash String
+  role         Role     @default(STAFF)
+  active       Boolean  @default(true)
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+}
+
+// ---------------------------------------------------------------------------
+// Classes: CourseType = what is taught and its price,
+// ClassSession = a recurring weekly slot of a course type.
+// ---------------------------------------------------------------------------
+
+enum CourseKind {
+  POTTERY
+  WHEEL
+  CHILDREN
+  TRIAL
+}
+
+enum CourseLevel {
+  BEGINNER
+  ADVANCED
+}
+
+model CourseType {
+  id             String         @id @default(cuid())
+  code           String         @unique
+  name           String
+  kind           CourseKind
+  level          CourseLevel?
+  durationMin    Int
+  monthlyPrice   Decimal?       @db.Decimal(10, 2)
+  perLessonPrice Decimal?       @db.Decimal(10, 2)
+  pricesExclVat  Boolean        @default(true)
+  includes       String[]
+  notes          String?
+  active         Boolean        @default(true)
+  sessions       ClassSession[]
+}
+
+model ClassSession {
+  id              String         @id @default(cuid())
+  courseTypeId    String
+  courseType      CourseType     @relation(fields: [courseTypeId], references: [id])
+  // ISO weekday: 1 = Monday ... 7 = Sunday
+  dayOfWeek       Int
+  // Minutes since midnight, e.g. 11:30 = 690
+  startMinute     Int
+  endMinute       Int
+  capacity        Int
+  // e.g. "1ο τμήμα" for alternative wheel slots
+  label           String?
+  // A wheel slot runs inside a pottery session (1 person on the wheel)
+  parentSessionId String?
+  parentSession   ClassSession?  @relation("SessionNesting", fields: [parentSessionId], references: [id])
+  childSessions   ClassSession[] @relation("SessionNesting")
+  active          Boolean        @default(true)
+
+  enrollments     Enrollment[]
+  makeupsMissed   Makeup[]      @relation("MakeupOriginal")
+  makeupsAttended Makeup[]      @relation("MakeupTarget")
+  trialLessons    TrialLesson[]
+
+  @@unique([courseTypeId, dayOfWeek, startMinute])
+}
+
+// ---------------------------------------------------------------------------
+// Students
+// ---------------------------------------------------------------------------
+
+model Student {
+  id               String    @id @default(cuid())
+  firstName        String
+  lastName         String
+  email            String?
+  phone            String?
+  birthdate        DateTime? @db.Date
+  address          String?
+  zipCode          String?
+  isChild          Boolean   @default(false)
+  parentName       String?
+  parentPhone      String?
+  registrationDate DateTime  @default(now()) @db.Date
+  notes            String?
+  active           Boolean   @default(true)
+  createdAt        DateTime  @default(now())
+  updatedAt        DateTime  @updatedAt
+
+  enrollments    Enrollment[]
+  balanceEntries BalanceEntry[]
+  makeups        Makeup[]
+  trialLessons   TrialLesson[]
+  convertedFrom  Lead[]
+
+  @@index([email])
+  @@index([lastName, firstName])
+}
+
+enum BillingMode {
+  MONTHLY
+  PER_LESSON
+}
+
+enum EnrollmentStatus {
+  ACTIVE
+  PAUSED
+  ENDED
+}
+
+model Enrollment {
+  id          String           @id @default(cuid())
+  studentId   String
+  student     Student          @relation(fields: [studentId], references: [id], onDelete: Cascade)
+  sessionId   String
+  session     ClassSession     @relation(fields: [sessionId], references: [id])
+  billingMode BillingMode      @default(MONTHLY)
+  status      EnrollmentStatus @default(ACTIVE)
+  startDate   DateTime         @db.Date
+  endDate     DateTime?        @db.Date
+  createdAt   DateTime         @default(now())
+
+  @@index([sessionId, status])
+}
+
+// Αναπλήρωση: valid within the same calendar month, into another session
+model Makeup {
+  id                String       @id @default(cuid())
+  studentId         String
+  student           Student      @relation(fields: [studentId], references: [id], onDelete: Cascade)
+  originalSessionId String
+  originalSession   ClassSession @relation("MakeupOriginal", fields: [originalSessionId], references: [id])
+  missedDate        DateTime     @db.Date
+  makeupSessionId   String
+  makeupSession     ClassSession @relation("MakeupTarget", fields: [makeupSessionId], references: [id])
+  makeupDate        DateTime     @db.Date
+  notes             String?
+  createdAt         DateTime     @default(now())
+
+  @@index([makeupSessionId, makeupDate])
+}
+
+enum TrialOutcome {
+  PENDING
+  ENROLLED
+  NOT_INTERESTED
+  NO_SHOW
+}
+
+model TrialLesson {
+  id        String       @id @default(cuid())
+  studentId String?
+  student   Student?     @relation(fields: [studentId], references: [id])
+  leadId    String?
+  lead      Lead?        @relation(fields: [leadId], references: [id])
+  sessionId String
+  session   ClassSession @relation(fields: [sessionId], references: [id])
+  date      DateTime     @db.Date
+  outcome   TrialOutcome @default(PENDING)
+  notes     String?
+  createdAt DateTime     @default(now())
+}
+
+enum LedgerType {
+  MONTHLY_FEE
+  LESSON_FEE
+  ANNUAL_REGISTRATION
+  DISCOUNT
+  PAYMENT
+  ADJUSTMENT
+}
+
+// Student balance = sum(amount). Charges are positive, payments/discounts negative,
+// so a positive balance is money the student owes the studio.
+model BalanceEntry {
+  id          String     @id @default(cuid())
+  studentId   String
+  student     Student    @relation(fields: [studentId], references: [id], onDelete: Cascade)
+  amount      Decimal    @db.Decimal(10, 2)
+  type        LedgerType
+  date        DateTime   @default(now()) @db.Date
+  description String?
+  createdAt   DateTime   @default(now())
+
+  @@index([studentId, date])
+}
+
+// ---------------------------------------------------------------------------
+// Buyers, products, orders
+// ---------------------------------------------------------------------------
+
+model Buyer {
+  id            String   @id @default(cuid())
+  firstName     String
+  lastName      String
+  email         String?
+  phone         String?
+  address       String?
+  zipCode       String?
+  notes         String?
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+  orders        Order[]
+  convertedFrom Lead[]
+
+  @@index([email])
+}
+
+model Product {
+  id         String      @id @default(cuid())
+  sku        String?     @unique
+  name       String
+  category   String?
+  price      Decimal     @db.Decimal(10, 2)
+  imageUrl   String?
+  websiteUrl String?
+  active     Boolean     @default(true)
+  createdAt  DateTime    @default(now())
+  updatedAt  DateTime    @updatedAt
+  orderItems OrderItem[]
+}
+
+enum OrderStatus {
+  PENDING
+  PAID
+  SHIPPED
+  COMPLETED
+  CANCELLED
+}
+
+model Order {
+  id        String      @id @default(cuid())
+  buyerId   String
+  buyer     Buyer       @relation(fields: [buyerId], references: [id])
+  orderDate DateTime    @default(now())
+  status    OrderStatus @default(PENDING)
+  total     Decimal     @db.Decimal(10, 2)
+  notes     String?
+  items     OrderItem[]
+  createdAt DateTime    @default(now())
+
+  @@index([buyerId, orderDate])
+}
+
+model OrderItem {
+  id          String   @id @default(cuid())
+  orderId     String
+  order       Order    @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  productId   String?
+  product     Product? @relation(fields: [productId], references: [id])
+  description String
+  quantity    Int      @default(1)
+  unitPrice   Decimal  @db.Decimal(10, 2)
+}
+
+// ---------------------------------------------------------------------------
+// Leads (from email / Viber / Instagram / Facebook / phone)
+// ---------------------------------------------------------------------------
+
+enum Channel {
+  EMAIL
+  VIBER
+  INSTAGRAM
+  FACEBOOK
+  PHONE
+  WALK_IN
+  OTHER
+}
+
+enum LeadType {
+  POSSIBLE_STUDENT
+  POSSIBLE_BUYER
+  COLLABORATOR
+  OTHER
+}
+
+enum LeadStatus {
+  NEW
+  CONTACTED
+  TRIAL_BOOKED
+  CONVERTED
+  LOST
+}
+
+model Lead {
+  id           String        @id @default(cuid())
+  name         String?
+  email        String?
+  phone        String?
+  channel      Channel
+  type         LeadType
+  status       LeadStatus    @default(NEW)
+  notes        String?
+  studentId    String?
+  student      Student?      @relation(fields: [studentId], references: [id])
+  buyerId      String?
+  buyer        Buyer?        @relation(fields: [buyerId], references: [id])
+  trialLessons TrialLesson[]
+  createdAt    DateTime      @default(now())
+  updatedAt    DateTime      @updatedAt
+
+  @@index([email])
+}
+
+// ---------------------------------------------------------------------------
+// Studio settings (fees, discount, registration form links, contact info)
+// ---------------------------------------------------------------------------
+
+model Setting {
+  key       String   @id
+  value     Json
+  updatedAt DateTime @updatedAt
+}
