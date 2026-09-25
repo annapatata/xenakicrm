@@ -10,7 +10,7 @@ import { dateKey, fromKey, periodOf } from "@/lib/dates";
 import { db } from "@/lib/db";
 import { formatDate } from "@/lib/format";
 import { UserError, dateInput, firstIssue, formToObject, optionalText, requiredText, type FormState } from "@/lib/forms";
-import { toMinutes } from "@/lib/schedule";
+import { EVENT_COURSE_KINDS, toMinutes } from "@/lib/schedule";
 
 type Tx = Prisma.TransactionClient;
 
@@ -227,6 +227,7 @@ const EventSchema = z
     start: time,
     end: time,
     capacity: z.coerce.number().int().min(1, { error: "Η χωρητικότητα πρέπει να είναι τουλάχιστον 1." }),
+    courseTypeId: optionalText,
     notes: optionalText,
   })
   .refine((e) => toMinutes(e.start) < toMinutes(e.end), { error: "Η ώρα λήξης πρέπει να είναι μετά την έναρξη." });
@@ -237,8 +238,14 @@ export async function createEvent(_state: FormState, formData: FormData): Promis
   if (!parsed.success) return { error: firstIssue(parsed.error) };
   const e = parsed.data;
 
+  if (e.courseTypeId) {
+    const courseType = await db.courseType.findUnique({ where: { id: e.courseTypeId } });
+    if (!courseType || !EVENT_COURSE_KINDS.includes(courseType.kind)) return { error: "Μη έγκυρη κατηγορία." };
+  }
+
   const lesson = await db.lesson.create({
     data: {
+      courseTypeId: e.courseTypeId,
       title: e.title,
       date: fromKey(e.date),
       startMinute: toMinutes(e.start),

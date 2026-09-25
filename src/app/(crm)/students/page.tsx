@@ -3,19 +3,33 @@ import type { Prisma } from "@/generated/prisma/client";
 import { Badge, EmptyState, LinkButton, PageHeader, SearchBar, Table, Td, inputClass, linkClass } from "@/components/ui";
 import { requireUser } from "@/lib/dal";
 import { db } from "@/lib/db";
-import { formatMoney, fullName } from "@/lib/format";
+import { previousSeason, seasonOf } from "@/lib/dates";
+import { formatMoney, fullName, parseDateInput, todayInput } from "@/lib/format";
 import { getBalances } from "@/lib/students";
 
 const STATUS_FILTERS = { active: "Ενεργοί", inactive: "Ανενεργοί", all: "Όλοι" } as const;
+
+const SEASON_FILTERS = {
+  any: "Όλες οι σεζόν",
+  both: "Πέρσι & φέτος",
+  current: "Φέτος",
+  lastOnly: "Πέρσι, όχι φέτος",
+} as const;
 
 export default async function StudentsPage(props: PageProps<"/students">) {
   await requireUser();
   const sp = await props.searchParams;
   const q = typeof sp.q === "string" ? sp.q.trim() : "";
   const status = typeof sp.status === "string" && sp.status in STATUS_FILTERS ? sp.status : "active";
+  const season = typeof sp.season === "string" && sp.season in SEASON_FILTERS ? sp.season : "any";
+  const current = seasonOf(parseDateInput(todayInput()));
+  const last = previousSeason(current);
 
   const where: Prisma.StudentWhereInput = {};
   if (status !== "all") where.active = status === "active";
+  if (season === "both") where.seasons = { hasEvery: [last, current] };
+  if (season === "current") where.seasons = { has: current };
+  if (season === "lastOnly") where.AND = [{ seasons: { has: last } }, { NOT: { seasons: { has: current } } }];
   if (q) {
     where.OR = [
       { firstName: { contains: q, mode: "insensitive" } },
@@ -48,10 +62,17 @@ export default async function StudentsPage(props: PageProps<"/students">) {
             </option>
           ))}
         </select>
+        <select name="season" defaultValue={season} className={`${inputClass} w-auto`}>
+          {Object.entries(SEASON_FILTERS).map(([value, label]) => (
+            <option key={value} value={value}>
+              {label}
+            </option>
+          ))}
+        </select>
       </SearchBar>
 
       <Table
-        head={["Ονοματεπώνυμο", "Τηλέφωνο", "Email", "Τμήματα", "Υπόλοιπο"]}
+        head={["Ονοματεπώνυμο", "Τηλέφωνο", "Email", "Σεζόν", "Τμήματα", "Υπόλοιπο"]}
         empty={students.length === 0 && <EmptyState>Δεν βρέθηκαν μαθητές.</EmptyState>}
       >
         {students.map((s) => {
@@ -75,6 +96,7 @@ export default async function StudentsPage(props: PageProps<"/students">) {
               </Td>
               <Td>{s.phone ?? s.parentPhone ?? "—"}</Td>
               <Td>{s.email ?? "—"}</Td>
+              <Td className="whitespace-nowrap">{s.seasons.join(", ") || "—"}</Td>
               <Td>{s._count.enrollments}</Td>
               <Td className={balance > 0 ? "font-medium text-red-700" : balance < 0 ? "text-emerald-700" : ""}>
                 {formatMoney(balance)}

@@ -106,6 +106,68 @@ const COURSE_TYPES: CourseSeed[] = [
     perLessonPrice: 15,
     notes: "Σάββατο: ο γονέας συνεργάζεται με το παιδί μέσω της δημιουργίας αντικειμένου.",
   },
+  // Programs from the studio's ΥΠΗΡΕΣΙΕΣ sheet. They run as one-off events; prices and
+  // durations are not in the sheet yet, so durations are placeholders until the studio confirms.
+  {
+    code: "SEMINAR_MOLDS",
+    name: "Σεμινάριο καλουπιών",
+    kind: "SEMINAR",
+    level: null,
+    durationMin: 180,
+    monthlyPrice: null,
+    perLessonPrice: null,
+    notes: "Ανά τρίμηνο.",
+  },
+  {
+    code: "SEMINAR_WHEEL",
+    name: "Σεμινάριο τροχού",
+    kind: "SEMINAR",
+    level: null,
+    durationMin: 180,
+    monthlyPrice: null,
+    perLessonPrice: null,
+    notes: "Ανά τρίμηνο.",
+  },
+  {
+    code: "SEMINAR_GLAZES",
+    name: "Σεμινάριο υαλωμάτων",
+    kind: "SEMINAR",
+    level: null,
+    durationMin: 180,
+    monthlyPrice: null,
+    perLessonPrice: null,
+    notes: "Ανά τρίμηνο.",
+  },
+  {
+    code: "SCHOOL_GROUP",
+    name: "Εκπαιδευτικό πρόγραμμα σχολείων",
+    kind: "SCHOOL_GROUP",
+    level: null,
+    durationMin: 120,
+    monthlyPrice: null,
+    perLessonPrice: null,
+    notes: "Κατόπιν συνεννόησης.",
+  },
+  {
+    code: "GROUP",
+    name: "Ομαδικό πρόγραμμα",
+    kind: "GROUP",
+    level: null,
+    durationMin: 150,
+    monthlyPrice: null,
+    perLessonPrice: null,
+    notes: "Κατόπιν συνεννόησης (παρέες, team building).",
+  },
+  {
+    code: "DROP_IN",
+    name: "Drop-in μάθημα",
+    kind: "DROP_IN",
+    level: null,
+    durationMin: 120,
+    monthlyPrice: null,
+    perLessonPrice: null,
+    notes: "Μεμονωμένο μάθημα χωρίς εγγραφή.",
+  },
 ];
 
 type WheelSeed = { course: string; start: string; end: string; label?: string };
@@ -178,6 +240,8 @@ const SETTINGS: Record<string, unknown> = {
     phone: "210 9764234",
     area: "Ηλιούπολη",
   },
+  // Deposit asked on product orders before production starts
+  order_deposit_percent: 40,
 };
 
 function assertNoWheelOverlap() {

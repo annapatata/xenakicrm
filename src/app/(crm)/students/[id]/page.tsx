@@ -25,6 +25,13 @@ import { bookMakeup, clearAbsence, recordAbsence } from "../../lessons/actions";
 import { AbsenceTools } from "./absence-tools";
 import { formatDate, formatMoney, formatPeriod, fullName, todayInput } from "@/lib/format";
 import { DAY_NAMES, formatTimeRange } from "@/lib/schedule";
+import {
+  GOAL_LABELS,
+  REFERRAL_LABELS,
+  SHOW_WORK_LABELS,
+  missingChildInfo,
+  trialStatus,
+} from "@/lib/student-rules";
 import { getSessionOptions } from "@/lib/students";
 import {
   addLedgerEntry,
@@ -49,9 +56,27 @@ export default async function StudentPage(props: PageProps<"/students/[id]">) {
         orderBy: [{ status: "asc" }, { startDate: "desc" }],
       },
       balanceEntries: { orderBy: [{ date: "desc" }, { createdAt: "desc" }] },
+      trialLessons: { select: { date: true, outcome: true } },
     },
   });
   if (!student) notFound();
+
+  const trial = trialStatus(student.seasons, student.trialLessons);
+  const missingInfo = missingChildInfo(student);
+  // Profile fields are only listed when filled in, to keep the card short for most students
+  const profileItems = (
+    [
+      ["Τηλέφωνο 2", student.phone2],
+      ["Έκτακτη ανάγκη", [student.emergencyName, student.emergencyPhone, student.emergencyPhone2].filter(Boolean).join(" · ")],
+      ["Αλλεργίες", student.allergies],
+      ["Από πού μας έμαθε", student.referralSource && REFERRAL_LABELS[student.referralSource]],
+      ["Στόχος", student.goal && GOAL_LABELS[student.goal]],
+      ["Εμπειρία", student.experience],
+      ["Προβολή έργων", student.showWork && SHOW_WORK_LABELS[student.showWork]],
+      ["Επάγγελμα", student.occupation],
+      ["Social media", student.socialHandle],
+    ] as [string, string | null][]
+  ).filter(([, value]) => value);
 
   const sessions = await getSessionOptions();
   const balance = student.balanceEntries.reduce((sum, e) => sum + Number(e.amount), 0);
@@ -117,7 +142,8 @@ export default async function StudentPage(props: PageProps<"/students/[id]">) {
         title={
           <>
             {fullName(student)}{" "}
-            {student.isChild && <Badge tone="blue">Παιδί</Badge>} {!student.active && <Badge>Ανενεργός</Badge>}
+            {student.isChild && <Badge tone="blue">Παιδί</Badge>} {!student.active && <Badge>Ανενεργός</Badge>}{" "}
+            {missingInfo.length > 0 && <Badge tone="amber">Λείπουν: {missingInfo.join(", ")}</Badge>}
           </>
         }
         subtitle={`Εγγραφή από ${formatDate(student.registrationDate)}`}
@@ -136,13 +162,23 @@ export default async function StudentPage(props: PageProps<"/students/[id]">) {
               ["Τηλέφωνο", student.phone],
               ["Email", student.email],
               ["Γέννηση", student.birthdate ? formatDate(student.birthdate) : null],
-              ["Διεύθυνση", [student.address, student.zipCode].filter(Boolean).join(", ")],
+              ["Διεύθυνση", [student.address, student.area, student.zipCode].filter(Boolean).join(", ")],
               ...(student.isChild || student.parentName
                 ? ([
                     ["Γονέας", student.parentName],
                     ["Τηλ. γονέα", student.parentPhone],
                   ] as [string, string | null][])
                 : []),
+              ...profileItems,
+              ["Σεζόν", student.seasons.join(", ")],
+              [
+                "Δοκιμαστικό",
+                trial.lastTrial
+                  ? `Έγινε στις ${formatDate(trial.lastTrial)}`
+                  : trial.eligible
+                    ? "Δικαιούται δωρεάν δοκιμαστικό"
+                    : "Όχι (παλιός μαθητής)",
+              ],
               ["Σημειώσεις", student.notes],
             ]}
           />

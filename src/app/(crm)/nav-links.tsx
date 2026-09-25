@@ -5,6 +5,7 @@ import { usePathname } from "next/navigation";
 
 const LINKS = [
   { href: "/", label: "Αρχική" },
+  { href: "/todo", label: "To-do" },
   { href: "/classes", label: "Τμήματα" },
   { href: "/students", label: "Μαθητές" },
   { href: "/buyers", label: "Αγοραστές" },

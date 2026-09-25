@@ -5,6 +5,7 @@ import "dotenv/config";
 import { PrismaPg } from "@prisma/adapter-pg";
 import { PrismaClient } from "../src/generated/prisma/client";
 import { buildMonthlyCharges } from "../src/lib/billing";
+import { DEFAULT_VAT_RATE, depositCents, lineTotalCents, orderTotalsCents } from "../src/lib/orders";
 import { DAY_NAMES, formatMinutes, toMinutes } from "../src/lib/schedule";
 
 const db = new PrismaClient({
@@ -43,39 +44,42 @@ const ENROLLMENTS: [number, string, number, string, "MONTHLY" | "PER_LESSON"][] 
   [9, "CHILDREN", 6, "12:30", "MONTHLY"],
 ];
 
+// Prices exclude VAT; wholesale is half of retail, as in the studio's catalog
 const PRODUCTS = [
-  { sku: "MUG-01", name: "Κούπα με γυάλωμα θαλασσί", category: "Κούπες", price: 28 },
-  { sku: "MUG-02", name: "Κούπα λευκή ματ", category: "Κούπες", price: 25 },
-  { sku: "BOWL-01", name: "Μπολ σερβιρίσματος", category: "Μπολ", price: 45 },
-  { sku: "BOWL-02", name: "Σετ 3 μπολάκια τσιμπητά", category: "Μπολ", price: 38 },
-  { sku: "VASE-01", name: "Βάζο κυλινδρικό με οξείδια", category: "Βάζα", price: 65 },
-  { sku: "VASE-02", name: "Βάζο μικρό raku", category: "Βάζα", price: 55 },
-  { sku: "PLATE-01", name: "Πιάτο ρηχό χειροποίητο", category: "Πιάτα", price: 32 },
-  { sku: "PLATE-02", name: "Πιατέλα οβάλ", category: "Πιάτα", price: 70 },
-  { sku: "DEC-01", name: "Διακοσμητικό κεραμικό πλακίδιο", category: "Διακοσμητικά", price: 18 },
-  { sku: "GIFT-01", name: "Δωροκάρτα 50€", category: "Δωροκάρτες", price: 50 },
-];
+  { sku: "MUG-01", name: "Κούπα με γυάλωμα θαλασσί", category: "Κούπες", retailPrice: 28 },
+  { sku: "MUG-02", name: "Κούπα λευκή ματ", category: "Κούπες", retailPrice: 25 },
+  { sku: "BOWL-01", name: "Μπολ σερβιρίσματος", category: "Μπολ", retailPrice: 45 },
+  { sku: "BOWL-02", name: "Σετ 3 μπολάκια τσιμπητά", category: "Μπολ", retailPrice: 38 },
+  { sku: "VASE-01", name: "Βάζο κυλινδρικό με οξείδια", category: "Βάζα", retailPrice: 65 },
+  { sku: "VASE-02", name: "Βάζο μικρό raku", category: "Βάζα", retailPrice: 55 },
+  { sku: "PLATE-01", name: "Πιάτο ρηχό χειροποίητο", category: "Πιάτα", retailPrice: 32 },
+  { sku: "PLATE-02", name: "Πιατέλα οβάλ", category: "Πιάτα", retailPrice: 70 },
+  { sku: "DEC-01", name: "Διακοσμητικό κεραμικό πλακίδιο", category: "Διακοσμητικά", retailPrice: 18 },
+  { sku: "GIFT-01", name: "Δωροκάρτα 50€", category: "Δωροκάρτες", retailPrice: 50 },
+].map((p) => ({ ...p, wholesalePrice: p.retailPrice / 2 }));
 
 const BUYERS = [
-  { firstName: "Άννα", lastName: "Λαμπροπούλου", email: "anna.l@example.gr", phone: "6977000001", address: "Σοφοκλή Βενιζέλου 12, Ηλιούπολη", zipCode: "16341" },
-  { firstName: "Κώστας", lastName: "Μιχαηλίδης", email: "kostas.m@example.gr", phone: "6977000002", address: null, zipCode: null },
-  { firstName: "Βασιλική", lastName: "Τσολάκη", email: "vtsolaki@example.gr", phone: null, address: "Λεωφ. Βουλιαγμένης 200, Αθήνα", zipCode: "17343" },
-  { firstName: "Θοδωρής", lastName: "Καραγιάννης", email: "thodoris.k@example.gr", phone: "6977000004", address: null, zipCode: null },
-  { firstName: "Ευαγγελία", lastName: "Πετροπούλου", email: "eva.p@example.gr", phone: "6977000005", address: "Πρωτόπαππα 5, Ηλιούπολη", zipCode: "16345" },
-  { firstName: "Studio", lastName: "Kafenio (συνεργάτης)", email: "orders@kafenio.example.gr", phone: "2109000000", address: null, zipCode: null },
-];
+  { name: "Άννα Λαμπροπούλου", saleType: "RETAIL", email: "anna.l@example.gr", phone: "6977000001", address: "Σοφοκλή Βενιζέλου 12", city: "Ηλιούπολη", zipCode: "16341" },
+  { name: "Κώστας Μιχαηλίδης", saleType: "RETAIL", email: "kostas.m@example.gr", phone: "6977000002" },
+  { name: "Βασιλική Τσολάκη", saleType: "RETAIL", email: "vtsolaki@example.gr", address: "Λεωφ. Βουλιαγμένης 200", city: "Αθήνα", zipCode: "17343" },
+  { name: "Θοδωρής Καραγιάννης", saleType: "RETAIL", email: "thodoris.k@example.gr", phone: "6977000004" },
+  { name: "Ευαγγελία Πετροπούλου", saleType: "RETAIL", email: "eva.p@example.gr", phone: "6977000005", city: "Ηλιούπολη" },
+  { name: "Studio Kafenio", saleType: "WHOLESALE", businessType: "ΕΣΤΙΑΤΟΡΙΟ ΚΑΦΕ", email: "orders@kafenio.example.gr", phone: "2109000000" },
+] as const;
 
-// [buyer index, date, status, [sku, qty][]]
-const ORDERS: [number, string, "PENDING" | "PAID" | "SHIPPED" | "COMPLETED" | "CANCELLED", [string, number][]][] = [
-  [0, "2026-03-14", "COMPLETED", [["MUG-01", 2]]],
-  [0, "2026-06-02", "COMPLETED", [["BOWL-01", 1], ["PLATE-01", 4]]],
-  [0, "2026-09-10", "PAID", [["VASE-01", 1]]],
-  [1, "2026-05-20", "COMPLETED", [["GIFT-01", 1]]],
-  [2, "2026-07-08", "SHIPPED", [["BOWL-02", 2], ["MUG-02", 2]]],
-  [3, "2026-08-30", "CANCELLED", [["PLATE-02", 1]]],
-  [4, "2026-09-18", "PENDING", [["VASE-02", 1], ["DEC-01", 3]]],
-  [5, "2026-04-01", "COMPLETED", [["MUG-02", 24]]],
-  [5, "2026-09-01", "PAID", [["MUG-01", 12], ["PLATE-01", 12]]],
+type SampleStatus = "QUOTE" | "CONFIRMED" | "READY" | "SHIPPED" | "CANCELLED";
+
+// [buyer index, date, status, paid in full, [sku, qty][]]
+const ORDERS: [number, string, SampleStatus, boolean, [string, number][]][] = [
+  [0, "2026-03-14", "SHIPPED", true, [["MUG-01", 2]]],
+  [0, "2026-06-02", "SHIPPED", true, [["BOWL-01", 1], ["PLATE-01", 4]]],
+  [0, "2026-09-10", "READY", true, [["VASE-01", 1]]],
+  [1, "2026-05-20", "SHIPPED", true, [["GIFT-01", 1]]],
+  [2, "2026-07-08", "SHIPPED", false, [["BOWL-02", 2], ["MUG-02", 2]]],
+  [3, "2026-08-30", "CANCELLED", false, [["PLATE-02", 1]]],
+  [4, "2026-09-18", "QUOTE", false, [["VASE-02", 1], ["DEC-01", 3]]],
+  [5, "2026-04-01", "SHIPPED", true, [["MUG-02", 24]]],
+  [5, "2026-09-01", "CONFIRMED", false, [["MUG-01", 12], ["PLATE-01", 12]]],
 ];
 
 async function main() {
@@ -166,27 +170,38 @@ async function main() {
     });
   }
 
-  const products = new Map<string, { id: string; name: string; price: number }>();
+  const products = new Map<string, { id: string; name: string; retail: number; wholesale: number }>();
   for (const p of PRODUCTS) {
     const row = await db.product.create({ data: p });
-    products.set(p.sku, { id: row.id, name: row.name, price: p.price });
+    products.set(p.sku, { id: row.id, name: row.name, retail: p.retailPrice, wholesale: p.wholesalePrice });
   }
 
   const buyers = [];
   for (const b of BUYERS) buyers.push(await db.buyer.create({ data: b }));
 
-  for (const [bi, date, status, lines] of ORDERS) {
+  let number = 900001;
+  for (const [bi, date, status, paidInFull, lines] of ORDERS) {
+    const saleType = buyers[bi].saleType ?? "RETAIL";
     const items = lines.map(([sku, quantity]) => {
       const p = products.get(sku)!;
-      return { productId: p.id, description: p.name, quantity, unitPrice: p.price };
+      const unitPrice = saleType === "WHOLESALE" ? p.wholesale : p.retail;
+      const cents = lineTotalCents(quantity, unitPrice, 0);
+      return { productId: p.id, description: p.name, quantity, unitPrice, lineTotal: cents / 100 };
     });
+    const totals = orderTotalsCents(items.map((i) => Math.round(i.lineTotal * 100)), DEFAULT_VAT_RATE);
     await db.order.create({
       data: {
+        number: String(number++),
         buyerId: buyers[bi].id,
         orderDate: new Date(`${date}T10:00:00.000Z`),
         status,
-        total: items.reduce((sum, i) => sum + i.quantity * i.unitPrice, 0),
+        saleType,
+        netTotal: totals.net / 100,
+        vatAmount: totals.vat / 100,
+        total: totals.total / 100,
+        depositAmount: depositCents(totals.total, 40) / 100,
         items: { create: items },
+        payments: paidInFull ? { create: { amount: totals.total / 100, date: d(date), method: "BANK" } } : undefined,
       },
     });
   }

@@ -53,6 +53,17 @@ export function monthBounds(period: string): { start: Date; end: Date } {
   return { start, end };
 }
 
+// School season, September to August: 2026-09-01 and 2027-08-31 are both "2026-27"
+export function seasonOf(d: Date): string {
+  const year = d.getUTCMonth() >= 8 ? d.getUTCFullYear() : d.getUTCFullYear() - 1;
+  return `${year}-${String((year + 1) % 100).padStart(2, "0")}`;
+}
+
+// "2026-27" -> "2025-26"
+export function previousSeason(season: string): string {
+  return seasonOf(new Date(Date.UTC(Number(season.slice(0, 4)) - 1, 8, 1)));
+}
+
 export function shiftPeriod(period: string, months: number): string {
   const [y, m] = period.split("-").map(Number);
   return periodOf(new Date(Date.UTC(y, m - 1 + months, 1)));

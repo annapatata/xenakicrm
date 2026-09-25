@@ -15,12 +15,30 @@ import {
 } from "@/lib/forms";
 
 const BuyerSchema = z.object({
-  firstName: requiredText("Συμπληρώστε το όνομα."),
-  lastName: requiredText("Συμπληρώστε το επώνυμο."),
+  name: requiredText("Συμπληρώστε το όνομα."),
+  companyName: optionalText,
+  contactPerson: optionalText,
+  saleType: z
+    .enum(["WHOLESALE", "RETAIL", ""])
+    .optional()
+    .transform((v) => (v ? v : null)),
+  businessType: optionalText,
+  category: optionalText,
+  purpose: optionalText,
+  occupation: optionalText,
+  source: optionalText,
   email: optionalEmail,
+  email2: optionalEmail,
   phone: optionalText,
+  phone2: optionalText,
   address: optionalText,
+  city: optionalText,
   zipCode: optionalText,
+  country: optionalText,
+  vatNumber: optionalText,
+  taxOffice: optionalText,
+  vatRate: z.enum(["0.24", "0"], { error: "Μη έγκυρος ΦΠΑ." }).transform(Number),
+  shippingInfo: optionalText,
   notes: optionalText,
 });
 

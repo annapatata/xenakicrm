@@ -1,4 +1,19 @@
 // Shared helpers for the weekly class schedule (safe for server and client)
+import type { CourseKind } from "@/generated/prisma/enums";
+
+export const COURSE_KIND_LABELS: Record<CourseKind, string> = {
+  POTTERY: "Πηλοπλαστική",
+  WHEEL: "Τροχός",
+  CHILDREN: "Παιδικό",
+  TRIAL: "Δοκιμαστικό",
+  SEMINAR: "Σεμινάριο",
+  SCHOOL_GROUP: "Σχολική ομάδα",
+  GROUP: "Ομαδικό πρόγραμμα",
+  DROP_IN: "Drop-in",
+};
+
+// Course kinds that run as one-off events instead of weekly sessions
+export const EVENT_COURSE_KINDS: CourseKind[] = ["SEMINAR", "SCHOOL_GROUP", "GROUP", "DROP_IN"];
 
 // ISO weekday numbers used by ClassSession.dayOfWeek
 export const DAY_NAMES: Record<number, string> = {

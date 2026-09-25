@@ -37,6 +37,11 @@ enum CourseKind {
   WHEEL
   CHILDREN
   TRIAL
+  // Not weekly classes: run as one-off events (Lesson rows without a session)
+  SEMINAR
+  SCHOOL_GROUP
+  GROUP
+  DROP_IN
 }
 
 enum CourseLevel {
@@ -90,23 +95,64 @@ model ClassSession {
 // Students
 // ---------------------------------------------------------------------------
 
+enum ReferralSource {
+  FRIEND
+  WEBSITE
+  INSTAGRAM
+  FACEBOOK
+  EXHIBITION
+  OTHER
+}
+
+enum StudentGoal {
+  ART_THERAPY
+  HOBBY
+  PROFESSIONAL
+  LOVE_OF_ART
+  CREATIVE_TIME
+  NONE
+}
+
+enum ShowWorkConsent {
+  YES
+  MAYBE
+  NO
+}
+
 model Student {
-  id               String    @id @default(cuid())
+  id               String           @id @default(cuid())
+  // NAME_ID from the studio's Excel (e.g. "NAM-000012"), used to re-run the import safely
+  legacyId         String?          @unique
   firstName        String
   lastName         String
   email            String?
   phone            String?
-  birthdate        DateTime? @db.Date
+  phone2           String?
+  birthdate        DateTime?        @db.Date
   address          String?
+  area             String?
   zipCode          String?
-  isChild          Boolean   @default(false)
+  isChild          Boolean          @default(false)
   parentName       String?
   parentPhone      String?
-  registrationDate DateTime  @default(now()) @db.Date
+  // Required for children (with a phone different from the main one), optional for adults
+  emergencyName    String?
+  emergencyPhone   String?
+  emergencyPhone2  String?
+  allergies        String?
+  occupation       String?
+  socialHandle     String?
+  experience       String?
+  referralSource   ReferralSource?
+  goal             StudentGoal?
+  showWork         ShowWorkConsent?
+  // School seasons attended, e.g. ["2025-26", "2026-27"]; returning students are notified first
+  seasons          String[]
+  registrationDate DateTime         @default(now()) @db.Date
   notes            String?
-  active           Boolean   @default(true)
-  createdAt        DateTime  @default(now())
-  updatedAt        DateTime  @updatedAt
+  active           Boolean          @default(true)
+  createdAt        DateTime         @default(now())
+  updatedAt        DateTime         @updatedAt
 
   enrollments    Enrollment[]
   balanceEntries BalanceEntry[]
@@ -117,6 +163,7 @@ model Student {
 
   @@index([email])
   @@index([lastName, firstName])
+  @@index([seasons], type: Gin)
 }
 
 enum BillingMode {
@@ -221,10 +268,11 @@ model TrialLesson {
   studentId String?
   student   Student?     @relation(fields: [studentId], references: [id])
   leadId    String?
-  lead      Lead?        @relation(fields: [leadId], references: [id])
-  sessionId String
-  session   ClassSession @relation(fields: [sessionId], references: [id])
-  date      DateTime     @db.Date
+  lead      Lead?         @relation(fields: [leadId], references: [id])
+  // Null for trials imported from the Excel (last season's classes are not in the schedule)
+  sessionId String?
+  session   ClassSession? @relation(fields: [sessionId], references: [id])
+  date      DateTime      @db.Date
   outcome   TrialOutcome @default(PENDING)
   notes     String?
   createdAt DateTime     @default(now())
@@ -261,69 +309,250 @@ model BalanceEntry {
 // Buyers, products, orders
 // ---------------------------------------------------------------------------
 
+enum SaleType {
+  WHOLESALE
+  RETAIL
+}
+
+// A shop, gallery, hotel, business or private customer. Most come from the studio's B2B
+// catalog mailing list; "customer" vs "prospect" is derived from whether they have orders.
 model Buyer {
-  id            String    @id @default(cuid())
-  firstName     String
-  lastName      String
-  email         String?
-  phone         String?
-  address       String?
-  zipCode       String?
-  notes         String?
-  createdAt     DateTime  @default(now())
-  updatedAt     DateTime  @updatedAt
-  orders        Order[]
-  convertedFrom Lead[]
-  messages      Message[]
+  id             String    @id @default(cuid())
+  // Display name as used by the studio (LOGO/ONOMA in the Excel)
+  name           String
+  // Normalised Excel name, used to re-run the import safely
+  legacyKey      String?   @unique
+  companyName    String?
+  contactPerson  String?
+  saleType       SaleType?
+  // e.g. "ΚΑΤΑΣΤΗΜΑ GALLERY", "ΞΕΝΟΔΟΧΕΙΟ", "ΑΡΧΙΤΕΚΤΟΝΙΚΗ ΔΙΑΚΟΣΜΗΣΗ"
+  businessType   String?
+  // e.g. "ΠΡΟΪΟΝΤΑ STUDIO", "ΤΟΥΡΙΣΜΟΣ", "ΓΑΜΟΣ ΒΑΠΤΙΣΗ"
+  category       String?
+  // Why they buy: "ΕΚΘΕΣΗ ΠΩΛΗΣΗ", "ΕΤΑΙΡΙΚΟ ΔΩΡΟ", "ΠΑΡΑΚΑΤΑΘΗΚΗ"...
+  purpose        String?
+  occupation     String?
+  source         String?
+  email          String?
+  email2         String?
+  phone          String?
+  phone2         String?
+  address        String?
+  city           String?
+  zipCode        String?
+  country        String?
+  vatNumber      String?
+  taxOffice      String?
+  // 0.24 for Greek customers, 0 for exports / intra-EU with VAT number
+  vatRate        Decimal   @default(0.24) @db.Decimal(4, 2)
+  shippingInfo   String?
+  notes          String?
+  createdAt      DateTime  @default(now())
+  updatedAt      DateTime  @updatedAt
+  orders         Order[]
+  convertedFrom  Lead[]
+  messages       Message[]
 
   @@index([email])
+  @@index([name])
 }
 
 model Product {
-  id         String      @id @default(cuid())
-  sku        String?     @unique
-  name       String
-  category   String?
-  price      Decimal     @db.Decimal(10, 2)
-  imageUrl   String?
-  websiteUrl String?
-  active     Boolean     @default(true)
-  createdAt  DateTime    @default(now())
-  updatedAt  DateTime    @updatedAt
-  orderItems OrderItem[]
+  id             String      @id @default(cuid())
+  // Product code used by the studio, e.g. "Achinos_L"
+  sku            String?     @unique
+  name           String
+  description    String?
+  // e.g. "DESIGN - ΧΡΗΣΗ", "ΦΩΤΙΣΜΟΣ", "XMAS"
+  category       String?
+  // e.g. "ΒΑΖΟ", "ΠΙΑΤΑ", "ΟΡΟΦΗΣ"
+  type           String?
+  series         String?
+  // Prices exclude VAT
+  retailPrice    Decimal     @db.Decimal(10, 2)
+  wholesalePrice Decimal?    @db.Decimal(10, 2)
+  heightCm       Decimal?    @db.Decimal(6, 1)
+  widthCm        Decimal?    @db.Decimal(6, 1)
+  depthCm        Decimal?    @db.Decimal(6, 1)
+  weightGrams    Int?
+  finish         String?
+  color          String?
+  // e.g. "ΚΑΛΟΥΠΙ ΧΥΤΟΣ", "ΤΡΟΧΟΣ", "ΦΥΛΛΟ"
+  technique      String?
+  clay           String?
+  firingTemp     Int?
+  // Page or section of the printed catalog
+  catalogRef     String?
+  packaging      String?
+  story          String?
+  imageUrl       String?
+  websiteUrl     String?
+  active         Boolean     @default(true)
+  createdAt      DateTime    @default(now())
+  updatedAt      DateTime    @updatedAt
+  orderItems     OrderItem[]
+  stock          ProductStock[]
+  stockMovements StockMovement[]
+
+  @@index([category])
+}
+
+// ---------------------------------------------------------------------------
+// Stock: pieces per production stage. Wet and bisque pieces have no color yet;
+// when a bisque piece is glazed it becomes a finished piece of a specific color.
+// ---------------------------------------------------------------------------
+
+enum StockStage {
+  // Υγρό: shaped, not fired
+  WET
+  // Μπισκότο: after the first firing
+  BISQUE
+  // Έτοιμο προϊόν
+  FINISHED
+}
+
+model ProductStock {
+  id        String     @id @default(cuid())
+  productId String
+  product   Product    @relation(fields: [productId], references: [id], onDelete: Cascade)
+  stage     StockStage
+  // "" = no color (always for wet/bisque pieces)
+  color     String     @default("")
+  quantity  Int        @default(0)
+  updatedAt DateTime   @updatedAt
+
+  @@unique([productId, stage, color])
+}
+
+enum StockMovementType {
+  // New wet pieces made
+  PRODUCED
+  // Moved to the next stage (wet -> bisque, bisque -> finished in a color)
+  ADVANCED
+  // Stock count corrected to what was physically counted
+  COUNT
+  // Broken / lost in the kiln
+  LOSS
+  SOLD
+  ADJUSTMENT
+}
+
+// History of every stock change; ProductStock holds the resulting quantities
+model StockMovement {
+  id        String            @id @default(cuid())
+  productId String
+  product   Product           @relation(fields: [productId], references: [id], onDelete: Cascade)
+  type      StockMovementType
+  fromStage StockStage?
+  fromColor String?
+  toStage   StockStage?
+  toColor   String?
+  // Always positive; the from/to side says which stock went down or up
+  quantity  Int
+  notes     String?
+  userName  String?
+  createdAt DateTime          @default(now())
+
+  @@index([productId, createdAt])
 }
 
 enum OrderStatus {
-  PENDING
-  PAID
+  // Offer sent, not confirmed yet
+  QUOTE
+  // Confirmed, in production
+  CONFIRMED
+  READY
   SHIPPED
-  COMPLETED
   CANCELLED
 }
 
 model Order {
-  id        String      @id @default(cuid())
-  buyerId   String
-  buyer     Buyer       @relation(fields: [buyerId], references: [id])
-  orderDate DateTime    @default(now())
-  status    OrderStatus @default(PENDING)
-  total     Decimal     @db.Decimal(10, 2)
-  notes     String?
-  items     OrderItem[]
-  createdAt DateTime    @default(now())
+  id             String         @id @default(cuid())
+  // Studio's order number (ΑΑ), e.g. "252834"
+  number         String?        @unique
+  buyerId        String
+  buyer          Buyer          @relation(fields: [buyerId], references: [id])
+  orderDate      DateTime       @default(now())
+  status         OrderStatus    @default(QUOTE)
+  saleType       SaleType       @default(WHOLESALE)
+  // Sum of the lines, VAT excluded
+  netTotal       Decimal        @db.Decimal(10, 2)
+  vatRate        Decimal        @default(0.24) @db.Decimal(4, 2)
+  vatAmount      Decimal        @db.Decimal(10, 2)
+  // netTotal + vatAmount
+  total          Decimal        @db.Decimal(10, 2)
+  // Deposit asked before production starts (40% by default)
+  depositAmount  Decimal?       @db.Decimal(10, 2)
+  productionDays Int?
+  deliveryDate   DateTime?      @db.Date
+  // e.g. "6-12 εργάσιμες από την κατάθεση της προκαταβολής"
+  deliveryTerms  String?
+  invoiceNumber  String?
+  invoiceDate    DateTime?
+  myDataMark     String?
+  notes          String?
+  items          OrderItem[]
+  payments       OrderPayment[]
+  todoNotes      OrderNote[]
+  createdAt      DateTime       @default(now())
+  updatedAt      DateTime       @updatedAt
 
   @@index([buyerId, orderDate])
+  @@index([status])
+}
+
+// Post-it on an order ("να εκδοθεί τιμολόγιο"); an order has a pending note until each is marked done
+model OrderNote {
+  id        String    @id @default(cuid())
+  orderId   String
+  order     Order     @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  text      String
+  createdBy String?
+  createdAt DateTime  @default(now())
+  doneAt    DateTime?
+  doneBy    String?
+
+  @@index([orderId, doneAt])
+  @@index([doneAt])
 }
 
 model OrderItem {
-  id          String   @id @default(cuid())
-  orderId     String
-  order       Order    @relation(fields: [orderId], references: [id], onDelete: Cascade)
-  productId   String?
-  product     Product? @relation(fields: [productId], references: [id])
-  description String
-  quantity    Int      @default(1)
-  unitPrice   Decimal  @db.Decimal(10, 2)
+  id              String   @id @default(cuid())
+  orderId         String
+  order           Order    @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  productId       String?
+  product         Product? @relation(fields: [productId], references: [id])
+  description     String
+  color           String?
+  finish          String?
+  quantity        Int      @default(1)
+  // VAT excluded
+  unitPrice       Decimal  @db.Decimal(10, 2)
+  // 0.15 = 15%
+  discountPercent Decimal  @default(0) @db.Decimal(5, 4)
+  // quantity * unitPrice * (1 - discount), VAT excluded
+  lineTotal       Decimal  @db.Decimal(10, 2)
+}
+
+enum PaymentMethod {
+  BANK
+  CASH
+  CARD
+  OTHER
+}
+
+// Amount due on an order = total - sum(payments)
+model OrderPayment {
+  id        String        @id @default(cuid())
+  orderId   String
+  order     Order         @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  amount    Decimal       @db.Decimal(10, 2)
+  date      DateTime      @db.Date
+  method    PaymentMethod @default(BANK)
+  notes     String?
+  createdAt DateTime      @default(now())
+
+  @@index([orderId])
 }
 
 // ---------------------------------------------------------------------------
@@ -475,6 +704,50 @@ model MailSyncState {
   lastUid     Int
   lastSyncAt  DateTime
   lastError   String?
+}
+
+// ---------------------------------------------------------------------------
+// Daily to-do list
+// ---------------------------------------------------------------------------
+
+enum TaskPriority {
+  HIGH
+  NORMAL
+  LOW
+}
+
+model Task {
+  id              String         @id @default(cuid())
+  text            String
+  // Day the task is planned for; unfinished tasks keep showing on later days
+  dueDate         DateTime       @db.Date
+  priority        TaskPriority   @default(NORMAL)
+  // e.g. "ΨΗΣΙΜΟ", "ΠΑΡΑΓΓΕΛΙΕΣ" (the studio's task categories)
+  category        String?
+  doneAt          DateTime?
+  doneBy          String?
+  createdBy       String?
+  // Set when the task was created from a repeating task
+  recurringTaskId String?
+  recurringTask   RecurringTask? @relation(fields: [recurringTaskId], references: [id], onDelete: SetNull)
+  createdAt       DateTime       @default(now())
+
+  @@unique([recurringTaskId, dueDate])
+  @@index([dueDate, doneAt])
+}
+
+// A task that appears by itself on chosen weekdays (e.g. every day "Έλεγχος κλιβάνου")
+model RecurringTask {
+  id        String       @id @default(cuid())
+  text      String
+  priority  TaskPriority @default(NORMAL)
+  category  String?
+  // ISO weekdays 1 = Monday ... 7 = Sunday; empty = every day
+  weekdays  Int[]
+  active    Boolean      @default(true)
+  createdBy String?
+  createdAt DateTime     @default(now())
+  tasks     Task[]
 }
 
 // ---------------------------------------------------------------------------

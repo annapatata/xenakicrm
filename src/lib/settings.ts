@@ -8,6 +8,7 @@ type Settings = {
   wheel_count: number;
   registration_form_urls: { adult: string; child: string };
   studio_contact: { name: string; email: string; phone: string; area: string };
+  order_deposit_percent: number;
 };
 
 const DEFAULTS: Settings = {
@@ -21,6 +22,7 @@ const DEFAULTS: Settings = {
     phone: "210 9764234",
     area: "Ηλιούπολη",
   },
+  order_deposit_percent: 40,
 };
 
 export async function getSetting<K extends keyof Settings>(key: K): Promise<Settings[K]> {

@@ -17,7 +17,7 @@ export default async function EditProductPage(props: PageProps<"/products/[id]/e
 
   return (
     <div>
-      <PageHeader title={`Επεξεργασία: ${product.name}`} back={{ href: "/products", label: "Προϊόντα" }} />
+      <PageHeader title={`Επεξεργασία: ${product.name}`} back={{ href: `/products/${id}`, label: product.name }} />
       <ProductForm
         action={updateProduct.bind(null, id)}
         product={product}

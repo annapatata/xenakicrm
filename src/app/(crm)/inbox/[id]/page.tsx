@@ -98,7 +98,7 @@ export default async function MessagePage(props: PageProps<"/inbox/[id]">) {
                       </Link>
                     ) : message.buyer ? (
                       <Link key="b" href={`/buyers/${message.buyer.id}`} className={linkClass}>
-                        Αγοραστής: {fullName(message.buyer)}
+                        Αγοραστής: {message.buyer.name}
                       </Link>
                     ) : message.lead ? (
                       `Lead: ${LEAD_LABELS[message.lead.type]}`

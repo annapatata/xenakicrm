@@ -1,6 +1,6 @@
 import { requireUser } from "@/lib/dal";
 import { db } from "@/lib/db";
-import { DAY_NAMES, STUDIO_DAYS, formatTimeRange } from "@/lib/schedule";
+import { COURSE_KIND_LABELS, DAY_NAMES, EVENT_COURSE_KINDS, STUDIO_DAYS, formatTimeRange } from "@/lib/schedule";
 
 const activeEnrollments = {
   _count: { select: { enrollments: { where: { status: "ACTIVE" as const } } } },
@@ -29,6 +29,8 @@ export default async function ClassesPage() {
     }),
     db.courseType.findMany({ where: { active: true }, orderBy: { code: "asc" } }),
   ]);
+  const weeklyTypes = courseTypes.filter((c) => !EVENT_COURSE_KINDS.includes(c.kind));
+  const eventTypes = courseTypes.filter((c) => EVENT_COURSE_KINDS.includes(c.kind));
 
   return (
     <div className="space-y-10">
@@ -98,7 +100,7 @@ export default async function ClassesPage() {
               </tr>
             </thead>
             <tbody>
-              {courseTypes.map((c) => (
+              {weeklyTypes.map((c) => (
                 <tr key={c.id} className="border-t border-stone-100">
                   <td className="px-4 py-2">{c.name}</td>
                   <td className="px-4 py-2">{c.durationMin}′</td>
@@ -112,6 +114,37 @@ export default async function ClassesPage() {
           </table>
         </div>
         <p className="mt-2 text-xs text-stone-500">Οι τιμές είναι χωρίς ΦΠΑ.</p>
+      </section>
+
+      <section>
+        <h2 className="mb-1 text-xl font-semibold">Σεμινάρια & ομάδες</h2>
+        <p className="mb-3 text-sm text-stone-500">
+          Δεν έχουν σταθερή ώρα: μπαίνουν στο ημερολόγιο ως εκδηλώσεις με την αντίστοιχη κατηγορία.
+        </p>
+        <div className="overflow-x-auto rounded-lg border border-stone-200 bg-white">
+          <table className="w-full text-sm">
+            <thead className="bg-stone-50 text-left text-stone-500">
+              <tr>
+                <th className="px-4 py-2 font-medium">Πρόγραμμα</th>
+                <th className="px-4 py-2 font-medium">Κατηγορία</th>
+                <th className="px-4 py-2 font-medium">Διάρκεια</th>
+                <th className="px-4 py-2 font-medium">Τιμή</th>
+              </tr>
+            </thead>
+            <tbody>
+              {eventTypes.map((c) => (
+                <tr key={c.id} className="border-t border-stone-100">
+                  <td className="px-4 py-2">{c.name}</td>
+                  <td className="px-4 py-2">{COURSE_KIND_LABELS[c.kind]}</td>
+                  <td className="px-4 py-2">{c.durationMin}′</td>
+                  <td className="px-4 py-2">
+                    {c.perLessonPrice === null ? "Κατόπιν συνεννόησης" : formatPrice(c.perLessonPrice)}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
       </section>
     </div>
   );

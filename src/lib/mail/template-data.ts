@@ -1,6 +1,7 @@
 import "server-only";
 import { db } from "@/lib/db";
 import type { TemplateData } from "@/lib/mail/templates";
+import { EVENT_COURSE_KINDS } from "@/lib/schedule";
 import { getSetting } from "@/lib/settings";
 
 // Order matches the studio's info text: trial first, then pottery, wheel, children
@@ -8,7 +9,8 @@ const COURSE_ORDER = ["TRIAL", "POTTERY_BEG", "POTTERY_ADV", "WHEEL_BEG", "WHEEL
 
 export async function loadTemplateData(): Promise<TemplateData> {
   const [courses, sessions, registrationFee, multiClassDiscount, forms, contact] = await Promise.all([
-    db.courseType.findMany({ where: { active: true } }),
+    // Seminars and groups have no fixed schedule or price yet, so they stay out of the info reply
+    db.courseType.findMany({ where: { active: true, kind: { notIn: EVENT_COURSE_KINDS } } }),
     db.classSession.findMany({
       where: { active: true },
       include: { courseType: true },

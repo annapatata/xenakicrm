@@ -8,7 +8,7 @@ import { requireUser } from "@/lib/dal";
 import { dateKey, formatLongDate } from "@/lib/dates";
 import { db } from "@/lib/db";
 import { formatDate, fullName } from "@/lib/format";
-import { formatTimeRange } from "@/lib/schedule";
+import { COURSE_KIND_LABELS, formatTimeRange } from "@/lib/schedule";
 import { AttendanceButtons } from "../attendance-buttons";
 import { addEventParticipant, deleteEvent, removeGuest, setAttendance, setCancelled } from "../actions";
 
@@ -67,7 +67,7 @@ export default async function LessonPage(props: PageProps<"/lessons/[key]">) {
             {occ.title}
             {occ.label && <span className="text-stone-400"> ({occ.label})</span>}{" "}
             {occ.cancelled && <Badge tone="red">Ακυρώθηκε</Badge>}
-            {isEvent && <Badge tone="blue">Εκδήλωση</Badge>}
+            {isEvent && <Badge tone="blue">{occ.eventKind ? COURSE_KIND_LABELS[occ.eventKind] : "Εκδήλωση"}</Badge>}
           </>
         }
         subtitle={<span className="capitalize">{`${formatLongDate(occ.date)} · ${formatTimeRange(occ.startMinute, occ.endMinute)}`}</span>}

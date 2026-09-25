@@ -12,12 +12,13 @@ export default async function DashboardPage(props: PageProps<"/">) {
   const today = todayInput();
   const weekStart = startOfWeek(fromKey(isDateKey(sp.week) ? sp.week : today));
 
-  const [occurrences, students, buyers, openOrders, balances] = await Promise.all([
+  const [occurrences, students, buyers, openOrders, balances, ordersWithNotes] = await Promise.all([
     getOccurrences(db, { from: weekStart, to: addDays(weekStart, 6) }),
     db.student.count({ where: { active: true } }),
     db.buyer.count(),
-    db.order.count({ where: { status: { in: ["PENDING", "PAID"] } } }),
+    db.order.count({ where: { status: { in: ["CONFIRMED", "READY"] } } }),
     db.balanceEntry.groupBy({ by: ["studentId"], _sum: { amount: true } }),
+    db.order.count({ where: { todoNotes: { some: { doneAt: null } } } }),
   ]);
 
   const owing = balances.filter((b) => Number(b._sum.amount ?? 0) > 0);
@@ -27,7 +28,8 @@ export default async function DashboardPage(props: PageProps<"/">) {
     { label: "Ενεργοί μαθητές", value: students, href: "/students" },
     { label: `Οφειλές μαθητών (${owing.length})`, value: formatMoney(totalOwed), href: "/students" },
     { label: "Αγοραστές", value: buyers, href: "/buyers" },
-    { label: "Ανοιχτές παραγγελίες", value: openOrders, href: "/orders?status=PENDING" },
+    { label: "Ανοιχτές παραγγελίες", value: openOrders, href: "/orders?status=open" },
+    { label: "📌 Παραγγελίες με εκκρεμότητα", value: ordersWithNotes, href: "/orders?status=notes" },
   ];
 
   return (
@@ -37,7 +39,7 @@ export default async function DashboardPage(props: PageProps<"/">) {
         <p className="text-stone-500">Xenaki Ceramic Art & Design · Ηλιούπολη</p>
       </div>
 
-      <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+      <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
         {stats.map((s) => (
           <Link
             key={s.label}

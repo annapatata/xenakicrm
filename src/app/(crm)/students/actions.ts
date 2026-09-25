@@ -6,7 +6,9 @@ import * as z from "zod";
 import { LEDGER_SIGN, buildMonthlyCharges } from "@/lib/billing";
 import { requireAdmin, requireUser } from "@/lib/dal";
 import { db } from "@/lib/db";
+import { ReferralSource, ShowWorkConsent, StudentGoal } from "@/generated/prisma/enums";
 import { getOccurrences } from "@/lib/calendar";
+import { seasonOf } from "@/lib/dates";
 import { formatDate, formatPeriod, parseDateInput, todayInput } from "@/lib/format";
 import {
   UserError,
@@ -23,22 +25,62 @@ import {
 } from "@/lib/forms";
 import { DAY_NAMES, formatMinutes } from "@/lib/schedule";
 import { getSetting } from "@/lib/settings";
+import { SEASON_PATTERN, samePhone } from "@/lib/student-rules";
 
-const StudentSchema = z.object({
-  firstName: requiredText("Συμπληρώστε το όνομα."),
-  lastName: requiredText("Συμπληρώστε το επώνυμο."),
-  email: optionalEmail,
-  phone: optionalText,
-  birthdate: optionalDate,
-  address: optionalText,
-  zipCode: optionalText,
-  isChild: checkbox,
-  parentName: optionalText,
-  parentPhone: optionalText,
-  registrationDate: dateInput,
-  notes: optionalText,
-  active: checkbox,
-});
+// Empty select = not answered
+const optionalEnum = <T extends string>(values: readonly [T, ...T[]]) =>
+  z
+    .union([z.enum(values), z.literal("")])
+    .optional()
+    .transform((v) => (v ? v : null));
+
+// "2024-25, 2025-26" -> ["2024-25", "2025-26"]
+const seasonList = z
+  .string()
+  .optional()
+  .transform((v) => [...new Set((v ?? "").split(/[\s,]+/).filter(Boolean))].sort())
+  .refine((list) => list.every((s) => SEASON_PATTERN.test(s)), { error: "Οι σεζόν γράφονται π.χ. 2025-26." });
+
+const StudentSchema = z
+  .object({
+    firstName: requiredText("Συμπληρώστε το όνομα."),
+    lastName: requiredText("Συμπληρώστε το επώνυμο."),
+    email: optionalEmail,
+    phone: optionalText,
+    phone2: optionalText,
+    birthdate: optionalDate,
+    address: optionalText,
+    area: optionalText,
+    zipCode: optionalText,
+    isChild: checkbox,
+    parentName: optionalText,
+    parentPhone: optionalText,
+    emergencyName: optionalText,
+    emergencyPhone: optionalText,
+    emergencyPhone2: optionalText,
+    allergies: optionalText,
+    occupation: optionalText,
+    socialHandle: optionalText,
+    experience: optionalText,
+    referralSource: optionalEnum(Object.values(ReferralSource) as [ReferralSource, ...ReferralSource[]]),
+    goal: optionalEnum(Object.values(StudentGoal) as [StudentGoal, ...StudentGoal[]]),
+    showWork: optionalEnum(Object.values(ShowWorkConsent) as [ShowWorkConsent, ...ShowWorkConsent[]]),
+    seasons: seasonList,
+    registrationDate: dateInput,
+    notes: optionalText,
+    active: checkbox,
+  })
+  .superRefine((s, ctx) => {
+    if (!s.isChild) return;
+    if (!s.parentPhone) ctx.addIssue({ code: "custom", message: "Για παιδί χρειάζεται τηλέφωνο γονέα." });
+    if (!s.emergencyPhone) ctx.addIssue({ code: "custom", message: "Για παιδί χρειάζεται τηλέφωνο έκτακτης ανάγκης." });
+    else if (samePhone(s.parentPhone, s.emergencyPhone)) {
+      ctx.addIssue({ code: "custom", message: "Το τηλέφωνο έκτακτης ανάγκης πρέπει να είναι διαφορετικό από του γονέα." });
+    }
+    if (!s.allergies) {
+      ctx.addIssue({ code: "custom", message: "Για παιδί συμπληρώστε τις αλλεργίες (ή «Καμία»)." });
+    }
+  });
 
 function parseStudent(formData: FormData) {
   const parsed = StudentSchema.safeParse(formToObject(formData));
@@ -142,6 +184,13 @@ export async function enrollStudent(studentId: string, _state: FormState, formDa
       await tx.enrollment.create({
         data: { studentId, sessionId, billingMode, startDate: start },
       });
+
+      // Record the season so returning students can be found (and notified first) later
+      const season = seasonOf(start);
+      const student = await tx.student.findUniqueOrThrow({ where: { id: studentId }, select: { seasons: true } });
+      if (!student.seasons.includes(season)) {
+        await tx.student.update({ where: { id: studentId }, data: { seasons: [...student.seasons, season].sort() } });
+      }
     });
   } catch (err) {
     return toState(err);

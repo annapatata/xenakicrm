@@ -9,6 +9,10 @@ const KIND_STYLES: Record<Occurrence["kind"], string> = {
   CHILDREN: "border-l-rose-400 bg-rose-50",
   TRIAL: "border-l-stone-400 bg-stone-50",
   EVENT: "border-l-violet-500 bg-violet-50",
+  SEMINAR: "border-l-emerald-500 bg-emerald-50",
+  SCHOOL_GROUP: "border-l-orange-500 bg-orange-50",
+  GROUP: "border-l-teal-500 bg-teal-50",
+  DROP_IN: "border-l-fuchsia-500 bg-fuchsia-50",
 };
 
 export function WeekCalendar({
@@ -91,7 +95,11 @@ export function WeekCalendar({
         <Legend className="bg-amber-500" label="Πηλοπλαστική" />
         <Legend className="bg-sky-500" label="Τροχός" />
         <Legend className="bg-rose-400" label="Παιδικό" />
-        <Legend className="bg-violet-500" label="Εκδήλωση" />
+        <Legend className="bg-emerald-500" label="Σεμινάριο" />
+        <Legend className="bg-orange-500" label="Σχολική ομάδα" />
+        <Legend className="bg-teal-500" label="Ομαδικό" />
+        <Legend className="bg-fuchsia-500" label="Drop-in" />
+        <Legend className="bg-violet-500" label="Άλλη εκδήλωση" />
         <span>Αριθμός = θέσεις που καλύπτονται εκείνη τη μέρα / χωρητικότητα</span>
       </div>
     </section>
@@ -103,7 +111,7 @@ function OccurrenceBlock({ occ, compact }: { occ: Occurrence; compact?: boolean 
   return (
     <Link
       href={`/lessons/${occ.key}`}
-      className={`block rounded border-l-4 px-2 py-1 text-xs hover:brightness-95 ${KIND_STYLES[occ.kind]} ${
+      className={`block rounded border-l-4 px-2 py-1 text-xs hover:brightness-95 ${KIND_STYLES[occ.eventKind ?? occ.kind]} ${
         occ.cancelled ? "opacity-50" : ""
       }`}
       title={`${occ.title} ${formatTimeRange(occ.startMinute, occ.endMinute)}`}

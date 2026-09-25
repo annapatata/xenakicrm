@@ -3,24 +3,43 @@
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import * as z from "zod";
-import { requireUser } from "@/lib/dal";
+import { Prisma } from "@/generated/prisma/client";
+import { requireAdmin, requireUser } from "@/lib/dal";
 import { db } from "@/lib/db";
 import { parseDateInput } from "@/lib/format";
-import { dateInput, firstIssue, formToObject, optionalText, type FormState } from "@/lib/forms";
+import { dateInput, firstIssue, formToObject, money, optionalDate, optionalText, type FormState } from "@/lib/forms";
+import { depositCents, lineTotalCents, orderTotalsCents } from "@/lib/orders";
+import { getSetting } from "@/lib/settings";
 
-const STATUSES = ["PENDING", "PAID", "SHIPPED", "COMPLETED", "CANCELLED"] as const;
+const STATUSES = ["QUOTE", "CONFIRMED", "READY", "SHIPPED", "CANCELLED"] as const;
 
 const ItemSchema = z.object({
   productId: z.string().nullable(),
   description: z.string().trim().min(1, { error: "Κάθε είδος χρειάζεται περιγραφή." }),
+  color: z.string().trim().nullable().transform((v) => v || null),
+  finish: z.string().trim().nullable().transform((v) => v || null),
   quantity: z.coerce.number().int({ error: "Η ποσότητα πρέπει να είναι ακέραιος." }).min(1, { error: "Η ποσότητα πρέπει να είναι τουλάχιστον 1." }),
   unitPrice: z.coerce.number().min(0, { error: "Η τιμή δεν μπορεί να είναι αρνητική." }),
+  // Percent, 0-100
+  discount: z.coerce.number().min(0, { error: "Μη έγκυρη έκπτωση." }).max(100, { error: "Μη έγκυρη έκπτωση." }),
 });
+
+const optionalInt = z
+  .string()
+  .trim()
+  .optional()
+  .transform((v) => (v ? Number(v) : null))
+  .refine((v) => v === null || (Number.isInteger(v) && v >= 0), { error: "Μη έγκυρος αριθμός ημερών." });
 
 const OrderSchema = z.object({
   buyerId: z.string().min(1, { error: "Επιλέξτε αγοραστή." }),
   orderDate: dateInput,
   status: z.enum(STATUSES),
+  saleType: z.enum(["WHOLESALE", "RETAIL"]),
+  vatRate: z.enum(["0.24", "0"]).transform(Number),
+  productionDays: optionalInt,
+  deliveryDate: optionalDate,
+  deliveryTerms: optionalText,
   notes: optionalText,
   items: z
     .string()
@@ -35,49 +54,170 @@ const OrderSchema = z.object({
     .pipe(z.array(ItemSchema).min(1, { error: "Προσθέστε τουλάχιστον ένα είδος." })),
 });
 
+// Studio order numbers are sequential (e.g. 252909 -> 252910)
+async function nextOrderNumber(tx: Prisma.TransactionClient): Promise<string> {
+  const rows = await tx.$queryRaw<{ max: number | null }[]>`
+    SELECT MAX(number::int) AS max FROM "Order" WHERE number ~ '^[0-9]+$'`;
+  return String((rows[0]?.max ?? 0) + 1);
+}
+
+function refresh(orderId: string, buyerId: string) {
+  revalidatePath(`/orders/${orderId}`);
+  revalidatePath("/orders");
+  revalidatePath(`/buyers/${buyerId}`);
+}
+
 export async function createOrder(_state: FormState, formData: FormData): Promise<FormState> {
   await requireUser();
   const parsed = OrderSchema.safeParse(formToObject(formData));
   if (!parsed.success) return { error: firstIssue(parsed.error) };
-  const { buyerId, orderDate, status, notes, items } = parsed.data;
+  const { items, vatRate, orderDate, deliveryDate, ...rest } = parsed.data;
 
   const productIds = items.map((i) => i.productId).filter((id): id is string => Boolean(id));
   const found = await db.product.count({ where: { id: { in: productIds } } });
   if (found !== new Set(productIds).size) return { error: "Κάποιο προϊόν δεν βρέθηκε." };
 
-  // Total is always computed here, never taken from the browser
-  const totalCents = items.reduce((sum, i) => sum + i.quantity * Math.round(i.unitPrice * 100), 0);
+  // Totals are always computed here, never taken from the browser
+  const lines = items.map((i) => ({ ...i, cents: lineTotalCents(i.quantity, i.unitPrice, i.discount / 100) }));
+  const totals = orderTotalsCents(lines.map((l) => l.cents), vatRate);
+  const depositPercent = await getSetting("order_deposit_percent");
 
-  const order = await db.order.create({
-    data: {
-      buyerId,
-      orderDate: parseDateInput(orderDate),
-      status,
-      notes,
-      total: totalCents / 100,
-      items: {
-        create: items.map((i) => ({
-          productId: i.productId || null,
-          description: i.description,
-          quantity: i.quantity,
-          unitPrice: Math.round(i.unitPrice * 100) / 100,
-        })),
+  const order = await db.$transaction(async (tx) =>
+    tx.order.create({
+      data: {
+        ...rest,
+        number: await nextOrderNumber(tx),
+        orderDate: parseDateInput(orderDate),
+        deliveryDate: deliveryDate ? parseDateInput(deliveryDate) : null,
+        vatRate,
+        netTotal: totals.net / 100,
+        vatAmount: totals.vat / 100,
+        total: totals.total / 100,
+        depositAmount: depositCents(totals.total, depositPercent) / 100,
+        items: {
+          create: lines.map((l) => ({
+            productId: l.productId || null,
+            description: l.description,
+            color: l.color,
+            finish: l.finish,
+            quantity: l.quantity,
+            unitPrice: Math.round(l.unitPrice * 100) / 100,
+            discountPercent: l.discount / 100,
+            lineTotal: l.cents / 100,
+          })),
+        },
       },
-    },
-  });
+    }),
+  );
   revalidatePath("/orders");
-  revalidatePath(`/buyers/${buyerId}`);
+  revalidatePath(`/buyers/${order.buyerId}`);
   redirect(`/orders/${order.id}`);
 }
 
-export async function updateOrderStatus(orderId: string, _state: FormState, formData: FormData): Promise<FormState> {
-  await requireUser();
-  const status = z.enum(STATUSES).safeParse(formData.get("status"));
-  if (!status.success) return { error: "Μη έγκυρη κατάσταση." };
+const DetailsSchema = z.object({
+  status: z.enum(STATUSES),
+  deliveryDate: optionalDate,
+  invoiceNumber: optionalText,
+  invoiceDate: optionalDate,
+  myDataMark: optionalText,
+  notes: optionalText,
+});
 
-  const order = await db.order.update({ where: { id: orderId }, data: { status: status.data } });
-  revalidatePath(`/orders/${orderId}`);
+export async function updateOrderDetails(orderId: string, _state: FormState, formData: FormData): Promise<FormState> {
+  await requireUser();
+  const parsed = DetailsSchema.safeParse(formToObject(formData));
+  if (!parsed.success) return { error: firstIssue(parsed.error) };
+  const d = parsed.data;
+
+  const order = await db.order.update({
+    where: { id: orderId },
+    data: {
+      ...d,
+      deliveryDate: d.deliveryDate ? parseDateInput(d.deliveryDate) : null,
+      invoiceDate: d.invoiceDate ? parseDateInput(d.invoiceDate) : null,
+    },
+  });
+  refresh(orderId, order.buyerId);
+  return { ok: "Αποθηκεύτηκε." };
+}
+
+const PaymentSchema = z.object({
+  amount: money("Μη έγκυρο ποσό (π.χ. 150 ή 99,50)."),
+  date: dateInput,
+  method: z.enum(["BANK", "CASH", "CARD", "OTHER"]),
+  notes: optionalText,
+});
+
+export async function addPayment(orderId: string, _state: FormState, formData: FormData): Promise<FormState> {
+  await requireUser();
+  const parsed = PaymentSchema.safeParse(formToObject(formData));
+  if (!parsed.success) return { error: firstIssue(parsed.error) };
+  const p = parsed.data;
+  if (Number(p.amount) <= 0) return { error: "Το ποσό πρέπει να είναι θετικό." };
+
+  const payment = await db.orderPayment.create({
+    data: { orderId, amount: Number(p.amount), date: parseDateInput(p.date), method: p.method, notes: p.notes },
+    include: { order: { select: { buyerId: true } } },
+  });
+  refresh(orderId, payment.order.buyerId);
+  return { ok: "Η πληρωμή καταχωρίστηκε." };
+}
+
+// ---------------------------------------------------------------------------
+// Post-it notes (pending tasks on an order, e.g. "να εκδοθεί τιμολόγιο")
+// ---------------------------------------------------------------------------
+
+export async function addOrderNote(orderId: string, _state: FormState, formData: FormData): Promise<FormState> {
+  const user = await requireUser();
+  const text = String(formData.get("text") ?? "").trim();
+  if (!text) return { error: "Γράψτε τη σημείωση." };
+
+  const note = await db.orderNote.create({
+    data: { orderId, text, createdBy: user.name },
+    include: { order: { select: { buyerId: true } } },
+  });
+  refresh(orderId, note.order.buyerId);
+  revalidatePath("/");
+  return { ok: "Προστέθηκε." };
+}
+
+// Marks a note done, or reopens it
+export async function setOrderNoteDone(noteId: string, done: boolean) {
+  const user = await requireUser();
+  const note = await db.orderNote.update({
+    where: { id: noteId },
+    data: done ? { doneAt: new Date(), doneBy: user.name } : { doneAt: null, doneBy: null },
+    include: { order: { select: { buyerId: true } } },
+  });
+  refresh(note.orderId, note.order.buyerId);
+  revalidatePath("/");
+}
+
+export async function deleteOrderNote(noteId: string) {
+  await requireUser();
+  const note = await db.orderNote.delete({
+    where: { id: noteId },
+    include: { order: { select: { buyerId: true } } },
+  });
+  refresh(note.orderId, note.order.buyerId);
+  revalidatePath("/");
+}
+
+// Removes the order with its lines and payments (e.g. test or fake orders from the old Excel)
+export async function deleteOrder(orderId: string) {
+  await requireAdmin();
+  const order = await db.order.delete({ where: { id: orderId } });
   revalidatePath("/orders");
   revalidatePath(`/buyers/${order.buyerId}`);
-  return { ok: "Αποθηκεύτηκε." };
+  revalidatePath("/products", "layout");
+  redirect("/orders");
+}
+
+export async function deletePayment(paymentId: string) {
+  await requireAdmin();
+  const payment = await db.orderPayment.delete({
+    where: { id: paymentId },
+    include: { order: { select: { buyerId: true } } },
+  });
+  refresh(payment.orderId, payment.order.buyerId);
 }

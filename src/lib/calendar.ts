@@ -14,6 +14,8 @@ export type Occurrence = {
   parentSessionId: string | null;
   courseTypeId: string | null;
   kind: CourseKind | "EVENT";
+  // Events only: the course kind picked for the event (seminar, school group...)
+  eventKind: CourseKind | null;
   title: string;
   label: string | null;
   date: Date;
@@ -78,7 +80,10 @@ export async function getOccurrences(
         date: { gte: from, lte: to },
         OR: [{ sessionId: { in: ids } }, ...(includeEvents ? [{ sessionId: null }] : [])],
       },
-      include: { attendees: { select: { role: true, status: true } } },
+      include: {
+        attendees: { select: { role: true, status: true } },
+        courseType: { select: { kind: true } },
+      },
     }),
   ]);
 
@@ -108,6 +113,7 @@ export async function getOccurrences(
         parentSessionId: s.parentSessionId,
         courseTypeId: s.courseTypeId,
         kind: s.courseType.kind,
+        eventKind: null,
         title: s.courseType.name,
         label: s.label,
         date,
@@ -134,6 +140,7 @@ export async function getOccurrences(
       parentSessionId: null,
       courseTypeId: l.courseTypeId,
       kind: "EVENT",
+      eventKind: l.courseType?.kind ?? null,
       title: l.title ?? "Εκδήλωση",
       label: null,
       date: l.date,

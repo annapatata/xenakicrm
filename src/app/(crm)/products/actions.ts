@@ -8,11 +8,37 @@ import { requireUser } from "@/lib/dal";
 import { db } from "@/lib/db";
 import { checkbox, firstIssue, formToObject, money, optionalText, requiredText, type FormState } from "@/lib/forms";
 
+// Empty = not set; "12,5" is accepted as well as "12.5"
+const optionalNumber = (message: string) =>
+  z
+    .string()
+    .trim()
+    .optional()
+    .transform((v) => (v ? v.replace(",", ".") : null))
+    .refine((v) => v === null || /^\d+(\.\d+)?$/.test(v), { error: message })
+    .transform((v) => (v === null ? null : Number(v)));
+
 const ProductSchema = z.object({
   name: requiredText("Συμπληρώστε το όνομα."),
   sku: optionalText,
+  description: optionalText,
   category: optionalText,
-  price: money("Μη έγκυρη τιμή (π.χ. 45 ή 12,50)."),
+  type: optionalText,
+  series: optionalText,
+  retailPrice: money("Μη έγκυρη τιμή λιανικής (π.χ. 45 ή 12,50).").transform(Number),
+  wholesalePrice: optionalNumber("Μη έγκυρη τιμή χονδρικής."),
+  heightCm: optionalNumber("Μη έγκυρο ύψος."),
+  widthCm: optionalNumber("Μη έγκυρο μήκος."),
+  depthCm: optionalNumber("Μη έγκυρο πλάτος."),
+  weightGrams: optionalNumber("Μη έγκυρο βάρος.").transform((v) => (v === null ? null : Math.round(v))),
+  finish: optionalText,
+  color: optionalText,
+  technique: optionalText,
+  clay: optionalText,
+  firingTemp: optionalNumber("Μη έγκυρη θερμοκρασία.").transform((v) => (v === null ? null : Math.round(v))),
+  catalogRef: optionalText,
+  packaging: optionalText,
+  story: optionalText,
   imageUrl: optionalText,
   websiteUrl: optionalText,
   active: checkbox,
@@ -22,19 +48,20 @@ async function save(id: string | null, formData: FormData): Promise<FormState> {
   await requireUser();
   const parsed = ProductSchema.safeParse(formToObject(formData));
   if (!parsed.success) return { error: firstIssue(parsed.error) };
-  const data = { ...parsed.data, price: Number(parsed.data.price) };
+  const data = parsed.data;
 
+  let productId = id;
   try {
     if (id) await db.product.update({ where: { id }, data });
-    else await db.product.create({ data });
+    else productId = (await db.product.create({ data })).id;
   } catch (err) {
     if (err instanceof Prisma.PrismaClientKnownRequestError && err.code === "P2002") {
-      return { error: "Υπάρχει ήδη προϊόν με αυτόν τον κωδικό (SKU)." };
+      return { error: "Υπάρχει ήδη προϊόν με αυτόν τον κωδικό." };
     }
     throw err;
   }
   revalidatePath("/products");
-  redirect("/products");
+  redirect(`/products/${productId}`);
 }
 
 export async function createProduct(_state: FormState, formData: FormData): Promise<FormState> {

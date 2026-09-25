@@ -30,6 +30,10 @@ yarn-debug.log*
 yarn-error.log*
 .pnpm-debug.log*
 
+# studio Excel files and saved emails (personal data of students and clients)
+/excels
+/emails
+
 # env files (can opt-in for committing if needed)
 .env*
 !.env.example
