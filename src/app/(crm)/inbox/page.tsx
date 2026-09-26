@@ -1,6 +1,7 @@
 import Link from "next/link";
 import type { Prisma } from "@/generated/prisma/client";
 import { ActionForm } from "@/components/action-form";
+import { ConfirmButton } from "@/components/confirm-button";
 import { Badge, EmptyState, PageHeader, Table, Td, linkClass } from "@/components/ui";
 import { requireUser } from "@/lib/dal";
 import { db } from "@/lib/db";
@@ -8,7 +9,7 @@ import { formatDateTime } from "@/lib/format";
 import type { Category } from "@/lib/mail/classify";
 import { getMailConfig } from "@/lib/mail/config";
 import { CATEGORY_LABELS, MESSAGE_STATUS_LABELS } from "@/lib/mail/labels";
-import { syncNow } from "./actions";
+import { markAsPersonal, syncNow } from "./actions";
 
 const VIEWS = {
   open: { label: "Προς απάντηση", where: { isStudio: true, status: { in: ["NEW", "DRAFTED"] } } },
@@ -135,7 +136,21 @@ export default async function InboxPage(props: PageProps<"/inbox">) {
                 </div>
               )}
             </Td>
-            <Td>{view !== "filtered" && <Badge tone={STATUS_TONES[m.status]}>{MESSAGE_STATUS_LABELS[m.status]}</Badge>}</Td>
+            <Td>
+              {view !== "filtered" && (
+                <div className="flex flex-col items-start gap-1">
+                  <Badge tone={STATUS_TONES[m.status]}>{MESSAGE_STATUS_LABELS[m.status]}</Badge>
+                  {m.status !== "REPLIED" && (
+                    <ConfirmButton
+                      action={markAsPersonal.bind(null, m.id)}
+                      confirm={`Να χαρακτηριστεί προσωπικό το «${m.subject ?? "(χωρίς θέμα)"}»; Το κείμενο θα διαγραφεί από το CRM.`}
+                    >
+                      Προσωπικό
+                    </ConfirmButton>
+                  )}
+                </div>
+              )}
+            </Td>
           </tr>
         ))}
       </Table>

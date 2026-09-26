@@ -21,7 +21,9 @@ function requireConfig(): MailConfig {
 function explain(err: unknown): string {
   const e = err as { authenticationFailed?: boolean; responseText?: string; code?: string; message?: string };
   if (e.authenticationFailed || /auth|credentials|invalid login|535/i.test(`${e.responseText} ${e.message}`)) {
-    return "Αποτυχία σύνδεσης: ελέγξτε MAIL_USER και MAIL_PASSWORD (για Gmail χρειάζεται App password).";
+    const user = process.env.MAIL_USER?.trim() || "?";
+    const gmail = /gmail\.com$/i.test(user) ? " (για Gmail χρειάζεται App password)" : "";
+    return `Αποτυχία σύνδεσης ως ${user}: ο server απέρριψε τον κωδικό. Ελέγξτε MAIL_PASSWORD${gmail}.`;
   }
   if (e.code === "ENOTFOUND" || e.code === "ECONNREFUSED" || e.code === "ETIMEDOUT") {
     return `Δεν ήταν δυνατή η σύνδεση με τον server (${e.code}).`;
