@@ -7,7 +7,9 @@ import { simpleParser, type AddressObject, type ParsedMail } from "mailparser";
 import type { PrismaClient } from "@/generated/prisma/client";
 import type { LeadType } from "@/generated/prisma/enums";
 import { classify, type Category } from "@/lib/mail/classify";
-import { buildInfoReply, wantsInfoReply, type TemplateData } from "@/lib/mail/templates";
+import { buildDraft, toScorable, type TemplateInfo } from "@/lib/mail/reply-templates";
+import { autoDraftPick, suggestTemplates } from "@/lib/mail/suggest";
+import { splitName } from "@/lib/student-rules";
 
 export type RawEmail = {
   source: Buffer;
@@ -42,19 +44,16 @@ function isBulkMail(parsed: ParsedMail, fromEmail: string | null): boolean {
   return /(^|[.+_-])(no-?reply|do-?not-?reply|mailer-daemon|notifications?|newsletter)@/i.test(fromEmail ?? "");
 }
 
-function leadTypeFor(categories: Category[]): LeadType | null {
-  if (categories.includes("COLLABORATION")) return "COLLABORATOR";
-  if (categories.some((c) => ["SCHEDULE", "CLASS_INFO", "PRICES", "WHEEL", "CHILDREN", "TRIAL_REQUEST"].includes(c))) {
-    return "POSSIBLE_STUDENT";
-  }
-  if (categories.includes("PRODUCT_INQUIRY") || categories.includes("ORDER")) return "POSSIBLE_BUYER";
-  return null;
+// Possible buyers are kept as leads; possible students become interested students instead
+function buyerLeadType(categories: Category[]): LeadType {
+  return categories.includes("COLLABORATION") ? "COLLABORATOR" : "POSSIBLE_BUYER";
 }
 
 export async function ingestEmail(
   client: PrismaClient,
   raw: RawEmail,
-  ctx: { templateData: TemplateData },
+  // Active reply templates (loaded once per sync)
+  ctx: { templates: TemplateInfo[] },
 ): Promise<IngestOutcome> {
   const parsed = await simpleParser(raw.source, { skipImageLinks: true, skipTextLinks: true, skipTextToHtml: true });
   const externalId = parsed.messageId ?? `${raw.mailbox}:${raw.uidValidity}:${raw.uid}`;
@@ -74,7 +73,8 @@ export async function ingestEmail(
   const references = Array.isArray(parsed.references) ? parsed.references : parsed.references ? [parsed.references] : [];
   const threadIds = [parsed.inReplyTo, ...references].filter((x): x is string => Boolean(x));
 
-  const [student, buyer, lead, threadHits] = await Promise.all([
+  const [rule, student, buyer, lead, threadHits] = await Promise.all([
+    from.email ? client.senderRule.findUnique({ where: { email: from.email } }) : null,
     from.email ? client.student.findFirst({ where: { email: { equals: from.email, mode: "insensitive" } } }) : null,
     from.email ? client.buyer.findFirst({ where: { email: { equals: from.email, mode: "insensitive" } } }) : null,
     from.email ? client.lead.findFirst({ where: { email: { equals: from.email, mode: "insensitive" } }, orderBy: { createdAt: "desc" } }) : null,
@@ -86,8 +86,10 @@ export async function ingestEmail(
     text,
     fromEmail: from.email,
     isBulk: isBulkMail(parsed, from.email),
-    knownContact: student ? "student" : buyer ? "buyer" : lead ? "lead" : null,
+    knownContact: student ? (student.status === "INTERESTED" ? "interested" : "student") : buyer ? "buyer" : lead ? "lead" : null,
+    leadType: lead?.type ?? null,
     knownThread: threadHits > 0,
+    senderRule: rule?.type ?? null,
   });
 
   const receivedAt = parsed.date ?? raw.internalDate ?? new Date();
@@ -104,24 +106,43 @@ export async function ingestEmail(
     inReplyTo: parsed.inReplyTo ?? null,
     references: references.join(" ") || null,
     isStudio: result.isStudio,
+    senderType: result.senderType,
     categories: result.categories,
     reasons: result.reasons,
   };
 
   if (!result.isStudio) {
-    // Personal mail: the body was only used for classification and is not stored
-    await client.message.create({ data: { ...base, bodyText: null } });
+    // Personal mail and spam: the body was only used for classification and is not stored
+    await client.message.create({
+      data: { ...base, bodyText: null, status: result.senderType === "SPAM" ? "IGNORED" : "NEW" },
+    });
     return "personal";
   }
 
   await client.$transaction(async (tx) => {
+    let studentId = student?.id ?? null;
     let leadId = lead?.id ?? null;
-    if (!student && !buyer && !lead && from.email) {
-      const type = leadTypeFor(result.categories);
-      if (type) {
+    const notes = subject ? `Πρώτο μήνυμα: ${subject}` : null;
+    if (!student && !buyer && from.email && result.senderType === "POSSIBLE_STUDENT" && (!lead || lead.type === "POSSIBLE_STUDENT")) {
+      // Asked about lessons: added to the students as "interested", not contacted yet.
+      // Old leads (e.g. the Excel mailing list) become interested only once they write in.
+      studentId = (
+        await tx.student.create({
+          data: {
+            ...splitName(from.name ?? lead?.name ?? null, from.email),
+            email: from.email,
+            phone: lead?.phone ?? null,
+            status: "INTERESTED",
+            notes,
+          },
+        })
+      ).id;
+      if (lead) await tx.lead.update({ where: { id: lead.id }, data: { studentId, status: "CONVERTED" } });
+    } else if (!student && !buyer && !lead && from.email) {
+      if (result.senderType === "POSSIBLE_BUYER") {
         leadId = (
           await tx.lead.create({
-            data: { name: from.name, email: from.email, channel: "EMAIL", type, notes: subject ? `Πρώτο μήνυμα: ${subject}` : null },
+            data: { name: from.name, email: from.email, channel: "EMAIL", type: buyerLeadType(result.categories), notes },
           })
         ).id;
       }
@@ -131,16 +152,32 @@ export async function ingestEmail(
       data: {
         ...base,
         bodyText: text.slice(0, MAX_BODY),
-        studentId: student?.id ?? null,
+        studentId,
         buyerId: buyer?.id ?? null,
         leadId,
       },
     });
 
-    if (from.email && wantsInfoReply(result.categories)) {
-      const reply = buildInfoReply(ctx.templateData, { categories: result.categories, fromName: from.name, subject });
+    // Draft the studio's standard email when one clearly fits; the rest are suggested on the message page.
+    // Accountants and suppliers never get a standard email.
+    const pick =
+      from.email && result.senderType !== "ACCOUNTING" && result.senderType !== "SUPPLIER"
+        ? autoDraftPick(
+            suggestTemplates(ctx.templates.map(toScorable), { subject: subject ?? "", text, senderType: result.senderType }),
+          )
+        : null;
+    const template = pick && ctx.templates.find((t) => t.key === pick.key);
+    if (from.email && template) {
+      const reply = await buildDraft(tx, template, { fromName: from.name, subject, bodyText: text, buyerId: buyer?.id ?? null });
       await tx.replyDraft.create({
-        data: { messageId: message.id, toEmail: from.email, subject: reply.subject, body: reply.body, template: "info" },
+        data: {
+          messageId: message.id,
+          toEmail: from.email,
+          subject: reply.subject,
+          body: reply.body,
+          html: reply.html,
+          template: template.key,
+        },
       });
       await tx.message.update({ where: { id: message.id }, data: { status: "DRAFTED" } });
     }

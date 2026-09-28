@@ -14,7 +14,7 @@ export default async function DashboardPage(props: PageProps<"/">) {
 
   const [occurrences, students, buyers, openOrders, balances, ordersWithNotes] = await Promise.all([
     getOccurrences(db, { from: weekStart, to: addDays(weekStart, 6) }),
-    db.student.count({ where: { active: true } }),
+    db.student.count({ where: { status: "ACTIVE" } }),
     db.buyer.count(),
     db.order.count({ where: { status: { in: ["CONFIRMED", "READY"] } } }),
     db.balanceEntry.groupBy({ by: ["studentId"], _sum: { amount: true } }),

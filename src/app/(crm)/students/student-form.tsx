@@ -3,7 +3,7 @@ import { Checkbox, Field, Select, TextArea } from "@/components/ui";
 import type { Student } from "@/generated/prisma/client";
 import { toDateInput, todayInput } from "@/lib/format";
 import type { FormState } from "@/lib/forms";
-import { GOAL_LABELS, REFERRAL_LABELS, SHOW_WORK_LABELS } from "@/lib/student-rules";
+import { GOAL_LABELS, REFERRAL_LABELS, SHOW_WORK_LABELS, STUDENT_STATUS_LABELS } from "@/lib/student-rules";
 
 function Options({ labels }: { labels: Record<string, string> }) {
   return (
@@ -31,7 +31,7 @@ export function StudentForm({
     <ActionForm action={action} submitLabel={submitLabel} className="max-w-3xl space-y-6">
       <fieldset className="grid gap-4 sm:grid-cols-2">
         <Field label="Όνομα" name="firstName" required defaultValue={student?.firstName} />
-        <Field label="Επώνυμο" name="lastName" required defaultValue={student?.lastName} />
+        <Field label="Επώνυμο" name="lastName" defaultValue={student?.lastName} />
         <Field label="Email" name="email" type="email" defaultValue={student?.email ?? ""} />
         <Field label="Τηλέφωνο" name="phone" type="tel" defaultValue={student?.phone ?? ""} />
         <Field label="Τηλέφωνο 2" name="phone2" type="tel" defaultValue={student?.phone2 ?? ""} />
@@ -100,7 +100,13 @@ export function StudentForm({
       </fieldset>
 
       <TextArea label="Σημειώσεις" name="notes" defaultValue={student?.notes ?? ""} />
-      <Checkbox label="Ενεργός μαθητής" name="active" defaultChecked={student ? student.active : true} />
+      <Select label="Κατάσταση" name="status" defaultValue={student?.status ?? "ACTIVE"} className="max-w-xs">
+        {Object.entries(STUDENT_STATUS_LABELS).map(([value, label]) => (
+          <option key={value} value={value}>
+            {label}
+          </option>
+        ))}
+      </Select>
     </ActionForm>
   );
 }

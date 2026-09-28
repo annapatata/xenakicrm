@@ -191,7 +191,7 @@ function planStudent(legacyId: string, rows: Row[]): StudentPlan {
     seasons: [...seasons].sort(),
     registrationDate: startDate ?? trialDate ?? DEFAULT_REGISTRATION,
     notes: [`Excel ${SHEET_SEASON}: ${groups.join(" | ")}`, ...unmapped].join("\n"),
-    active: false,
+    status: "INACTIVE" as const,
   };
 
   const missing = missingChildInfo(data);

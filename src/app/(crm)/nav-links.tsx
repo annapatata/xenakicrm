@@ -12,6 +12,7 @@ const LINKS = [
   { href: "/orders", label: "Παραγγελίες" },
   { href: "/products", label: "Προϊόντα" },
   { href: "/inbox", label: "Εισερχόμενα" },
+  { href: "/templates", label: "Πρότυπα email" },
 ];
 
 export function NavLinks({ badges = {} }: { badges?: Record<string, number> }) {

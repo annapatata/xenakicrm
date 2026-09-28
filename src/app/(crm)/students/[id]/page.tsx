@@ -13,6 +13,7 @@ import {
   Stat,
   Table,
   Td,
+  secondaryButtonClass,
 } from "@/components/ui";
 import { StudentCalendar } from "@/components/student-calendar";
 import { LEDGER_LABELS } from "@/lib/billing";
@@ -29,6 +30,7 @@ import {
   GOAL_LABELS,
   REFERRAL_LABELS,
   SHOW_WORK_LABELS,
+  STUDENT_STATUS_LABELS,
   missingChildInfo,
   trialStatus,
 } from "@/lib/student-rules";
@@ -40,6 +42,7 @@ import {
   deleteLedgerEntry,
   endEnrollment,
   enrollStudent,
+  setContacted,
 } from "../actions";
 
 const BILLING_LABELS = { MONTHLY: "Μηνιαία", PER_LESSON: "Ανά μάθημα" };
@@ -142,7 +145,7 @@ export default async function StudentPage(props: PageProps<"/students/[id]">) {
         title={
           <>
             {fullName(student)}{" "}
-            {student.isChild && <Badge tone="blue">Παιδί</Badge>} {!student.active && <Badge>Ανενεργός</Badge>}{" "}
+            {student.isChild && <Badge tone="blue">Παιδί</Badge>} {student.status !== "ACTIVE" && <Badge tone={student.status === "INTERESTED" ? "amber" : "gray"}>{STUDENT_STATUS_LABELS[student.status]}</Badge>}{" "}
             {missingInfo.length > 0 && <Badge tone="amber">Λείπουν: {missingInfo.join(", ")}</Badge>}
           </>
         }
@@ -154,6 +157,21 @@ export default async function StudentPage(props: PageProps<"/students/[id]">) {
           </LinkButton>
         }
       />
+
+      {student.status === "INTERESTED" && (
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900">
+          <span>
+            Ενδιαφερόμενος ·{" "}
+            {student.contactedAt ? `έγινε επικοινωνία στις ${formatDate(student.contactedAt)}` : "δεν έχει γίνει επικοινωνία ακόμα"}
+            . Με την πρώτη εγγραφή σε τμήμα γίνεται ενεργός μαθητής.
+          </span>
+          <form action={setContacted.bind(null, id, !student.contactedAt)}>
+            <button className={secondaryButtonClass}>
+              {student.contactedAt ? "Αναίρεση επικοινωνίας" : "Έγινε επικοινωνία"}
+            </button>
+          </form>
+        </div>
+      )}
 
       <div className="grid gap-6 lg:grid-cols-3">
         <Card title="Στοιχεία">

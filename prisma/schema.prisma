@@ -119,6 +119,13 @@ enum ShowWorkConsent {
   NO
 }
 
+enum StudentStatus {
+  ACTIVE
+  INACTIVE
+  // Asked about lessons but not enrolled yet (added automatically from lesson-info emails)
+  INTERESTED
+}
+
 model Student {
   id               String           @id @default(cuid())
   // NAME_ID from the studio's Excel (e.g. "NAM-000012"), used to re-run the import safely
@@ -150,7 +157,9 @@ model Student {
   seasons          String[]
   registrationDate DateTime         @default(now()) @db.Date
   notes            String?
-  active           Boolean          @default(true)
+  status           StudentStatus    @default(ACTIVE)
+  // Interested students: when the studio first got back to them (reply sent, phone call...)
+  contactedAt      DateTime?
   createdAt        DateTime         @default(now())
   updatedAt        DateTime         @updatedAt
 
@@ -162,6 +171,7 @@ model Student {
   messages       Message[]
 
   @@index([email])
+  @@index([status])
   @@index([lastName, firstName])
   @@index([seasons], type: Gin)
 }
@@ -621,6 +631,19 @@ enum MessageCategory {
   COLLABORATION
 }
 
+// Who the sender is (the studio's ΤΑΥΤΟΤΗΤΑ ΑΠΟΣΤΟΛΕΑ): known contacts are STUDENT / BUYER,
+// everyone else is a "possible" type from keywords until someone sets it by hand
+enum SenderType {
+  STUDENT
+  POSSIBLE_STUDENT
+  BUYER
+  POSSIBLE_BUYER
+  ACCOUNTING
+  SUPPLIER
+  POSSIBLE_SPAM
+  SPAM
+}
+
 enum MessageStatus {
   NEW
   DRAFTED
@@ -647,6 +670,8 @@ model Message {
   references String?
 
   isStudio           Boolean
+  // Null = not identified (personal mail, or studio mail without a clear sender type)
+  senderType         SenderType?
   categories         MessageCategory[]
   // Why the classifier decided this (matched keywords etc.), shown to staff
   reasons            String[]
@@ -667,6 +692,7 @@ model Message {
 
   @@unique([channel, externalId])
   @@index([isStudio, receivedAt])
+  @@index([senderType, receivedAt])
   @@index([fromEmail])
 }
 
@@ -683,6 +709,8 @@ model ReplyDraft {
   toEmail       String
   subject       String
   body          String
+  // The template's designed email, filled in; sent as is (the text editor is only for hand-written replies)
+  html          String?
   // Which template produced it (null = written by hand)
   template      String?
   status        DraftStatus @default(DRAFT)
@@ -695,6 +723,66 @@ model ReplyDraft {
   updatedAt     DateTime    @updatedAt
 
   @@index([messageId])
+}
+
+enum TemplateGroup {
+  // Lessons, seminars, workshops, kiln, space rental
+  STUDIO
+  // Catalogs, B2B terms, bazaar
+  SALES
+  // Quotes, orders, invoices: filled from the sender's latest order
+  ORDERS
+}
+
+// The studio's standard emails. Incoming mail is scored against each template's keywords
+// and the best 1-3 are suggested as replies (the best one is drafted automatically).
+model ReplyTemplate {
+  key             String        @id
+  name            String
+  group           TemplateGroup
+  subject         String
+  // Plain text; {{placeholders}} are filled when the draft is made (see lib/mail/reply-templates.ts).
+  // Sent as the text part next to the html, and used when there is no html.
+  body            String
+  // The studio's designed email (from the emails/ folder, see prisma/import-email-templates.ts);
+  // images are referenced as cid:... and stored in TemplateImage
+  html            String?
+  images          TemplateImage[]
+  // [{ "term": "καλουπ", "weight": 4 }]: terms are word beginnings, matched without accents
+  keywords        Json
+  // Sender types it suits best (empty = anyone); others still match, with a lower score
+  audience        SenderType[]
+  // The email mentions an attachment (offer, invoice PDF) that has to be added by hand
+  needsAttachment Boolean       @default(false)
+  // Drafted automatically when it is the best match; otherwise only suggested
+  autoDraft       Boolean       @default(true)
+  active          Boolean       @default(true)
+  sortOrder       Int           @default(0)
+  updatedAt       DateTime      @updatedAt
+}
+
+// Logo, header photos etc. of a template's html, sent as inline attachments (cid)
+model TemplateImage {
+  id          String        @id @default(cuid())
+  templateKey String
+  template    ReplyTemplate @relation(fields: [templateKey], references: [key], onDelete: Cascade)
+  // Content-ID without "cid:", as used in the html
+  cid         String
+  fileName    String
+  contentType String
+  data        Bytes
+
+  @@unique([templateKey, cid])
+}
+
+// Sender type set by hand for an address; applies to all its past and future messages.
+// SPAM senders' mail is never stored with its text again.
+model SenderRule {
+  email     String     @id
+  type      SenderType
+  createdBy String?
+  createdAt DateTime   @default(now())
+  updatedAt DateTime   @updatedAt
 }
 
 // Where the last mailbox sync stopped (IMAP UIDs are only valid for one UIDVALIDITY)

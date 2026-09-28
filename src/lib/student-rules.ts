@@ -1,6 +1,19 @@
 // Student data rules shared by the forms, the student pages and the Excel importer
 // (no server-only imports, so scripts can use it too)
-import type { ReferralSource, ShowWorkConsent, StudentGoal } from "@/generated/prisma/enums";
+import type { ReferralSource, ShowWorkConsent, StudentGoal, StudentStatus } from "@/generated/prisma/enums";
+
+export const STUDENT_STATUS_LABELS: Record<StudentStatus, string> = {
+  ACTIVE: "Ενεργός",
+  INACTIVE: "Ανενεργός",
+  INTERESTED: "Ενδιαφερόμενος",
+};
+
+// "Μαρία Παπαδοπούλου" -> first/last; no name -> the email's local part as first name
+export function splitName(name: string | null, email: string | null): { firstName: string; lastName: string } {
+  const words = (name ?? "").trim().split(/\s+/).filter(Boolean);
+  if (words.length === 0) return { firstName: email?.split("@")[0] || "—", lastName: "" };
+  return { firstName: words[0], lastName: words.slice(1).join(" ") };
+}
 
 export const REFERRAL_LABELS: Record<ReferralSource, string> = {
   FRIEND: "Από φίλο",

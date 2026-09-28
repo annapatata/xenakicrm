@@ -6,10 +6,19 @@ import { requireAdmin, requireUser } from "@/lib/dal";
 import { db } from "@/lib/db";
 import { UserError, type FormState } from "@/lib/forms";
 import { classify, type Category } from "@/lib/mail/classify";
-import { ALL_CATEGORIES } from "@/lib/mail/labels";
+import type { SenderType } from "@/generated/prisma/enums";
+import { ALL_CATEGORIES, ALL_SENDER_TYPES } from "@/lib/mail/labels";
+import {
+  basicValues,
+  buildDraft,
+  escapeValues,
+  fillPlaceholders,
+  loadTemplates,
+  replySubject,
+  unfilledPlaceholders,
+} from "@/lib/mail/reply-templates";
+import { referencedCids } from "@/lib/mail/html";
 import { refetchText, sendEmail, syncMailbox } from "@/lib/mail/sync";
-import { loadTemplateData } from "@/lib/mail/template-data";
-import { buildInfoReply } from "@/lib/mail/templates";
 
 function toState(err: unknown): FormState {
   if (err instanceof UserError) return { error: err.message };
@@ -68,27 +77,83 @@ export async function saveDraft(draftId: string, _state: FormState, formData: Fo
   return { ok: "Αποθηκεύτηκε." };
 }
 
+// Hand-written reply: saves the edits from the form, then sends
 export async function sendDraft(draftId: string, _state: FormState, formData: FormData): Promise<FormState> {
   const user = await requireUser();
+  try {
+    await saveEdits(draftId, formData);
+  } catch (err) {
+    return toState(err);
+  }
+  return deliver(draftId, user.name);
+}
+
+// Reply from a designed template: sent as it is shown in the preview
+export async function sendPreparedDraft(draftId: string): Promise<FormState> {
+  const user = await requireUser();
+  return deliver(draftId, user.name);
+}
+
+// Fills the {{...}} a template couldn't fill from the CRM (e.g. an invoice number) with what staff typed
+export async function fillDraftBlanks(draftId: string, _state: FormState, formData: FormData): Promise<FormState> {
+  await requireUser();
+  const draft = await db.replyDraft.findUniqueOrThrow({ where: { id: draftId } });
+  if (draft.status !== "DRAFT") return { error: "Η απάντηση έχει ήδη σταλεί ή απορριφθεί." };
+  const values: Record<string, string> = {};
+  for (const name of unfilledPlaceholders(`${draft.subject}\n${draft.html ?? draft.body}`)) {
+    const v = String(formData.get(`blank:${name}`) ?? "").trim();
+    if (v) values[name] = v;
+  }
+  if (Object.keys(values).length === 0) return { error: "Συμπληρώστε τουλάχιστον ένα πεδίο." };
+  await db.replyDraft.update({
+    where: { id: draftId },
+    data: {
+      subject: fillPlaceholders(draft.subject, values),
+      body: fillPlaceholders(draft.body, values),
+      html: draft.html === null ? null : fillPlaceholders(draft.html, escapeValues(values)),
+    },
+  });
+  refresh(draft.messageId);
+  return { ok: "Συμπληρώθηκε." };
+}
+
+async function deliver(draftId: string, userName: string): Promise<FormState> {
   let messageId: string;
   try {
-    const draft = await saveEdits(draftId, formData);
+    const draft = await db.replyDraft.findUniqueOrThrow({ where: { id: draftId }, include: { message: true } });
     messageId = draft.messageId;
+    if (draft.status !== "DRAFT") throw new UserError("Η απάντηση έχει ήδη σταλεί ή απορριφθεί.");
+    const missing = unfilledPlaceholders(`${draft.subject}\n${draft.body}\n${draft.html ?? ""}`);
+    if (missing.length) throw new UserError(`Συμπληρώστε πρώτα: ${missing.map((m) => `{{${m}}}`).join(", ")}.`);
+
+    const images =
+      draft.html && draft.template
+        ? (await db.templateImage.findMany({ where: { templateKey: draft.template } })).filter((i) =>
+            referencedCids(draft.html!).has(i.cid),
+          )
+        : [];
     // A real Message-ID looks like <...@...>; the mailbox:uid fallback is not one
     const original = draft.message.externalId.startsWith("<") ? draft.message.externalId : null;
     const sentMessageId = await sendEmail({
       to: draft.toEmail,
       subject: draft.subject,
       text: draft.body,
+      html: draft.html,
+      inlineImages: images,
       inReplyTo: original,
       references: [draft.message.references, original].filter(Boolean).join(" ") || null,
     });
     await db.$transaction([
       db.replyDraft.update({
         where: { id: draftId },
-        data: { status: "SENT", sentAt: new Date(), sentBy: user.name, sentMessageId, error: null },
+        data: { status: "SENT", sentAt: new Date(), sentBy: userName, sentMessageId, error: null },
       }),
       db.message.update({ where: { id: draft.messageId }, data: { status: "REPLIED" } }),
+      // Replying to an interested student counts as getting back to them
+      db.student.updateMany({
+        where: { id: draft.message.studentId ?? "", status: "INTERESTED", contactedAt: null },
+        data: { contactedAt: new Date() },
+      }),
     ]);
   } catch (err) {
     if (err instanceof UserError) {
@@ -111,23 +176,34 @@ export async function discardDraft(draftId: string) {
   refresh(draft.messageId);
 }
 
-export async function createDraft(messageId: string, kind: "info" | "blank") {
+// Starts a reply from a template (key, or the "template" field of the picker form), or a blank
+// one when neither is given. Replaces the reply being written, if any.
+export async function createDraft(messageId: string, templateKey: string | null, formData?: FormData) {
   await requireUser();
   const message = await db.message.findUniqueOrThrow({ where: { id: messageId } });
   if (!message.fromEmail) throw new Error("Message has no sender address");
-  const subject = message.subject ? (/^re:/i.test(message.subject) ? message.subject : `Re: ${message.subject}`) : "Xenaki Studio";
-  const reply =
-    kind === "info"
-      ? buildInfoReply(await loadTemplateData(), {
-          categories: message.categories as Category[],
-          fromName: message.fromName,
-          subject: message.subject,
-        })
-      : { subject, body: "Καλησπέρα σας,\n\n\n\nXENAKI CERAMIC ART&DESIGN" };
-  await db.replyDraft.create({
-    data: { messageId, toEmail: message.fromEmail, subject: reply.subject, body: reply.body, template: kind === "info" ? "info" : null },
-  });
-  if (message.status === "NEW") await db.message.update({ where: { id: messageId }, data: { status: "DRAFTED" } });
+  const picked = templateKey ?? formData?.get("template");
+  const key = typeof picked === "string" && picked ? picked : null;
+
+  let reply: { subject: string; body: string; html?: string | null };
+  if (key) {
+    const template = (await loadTemplates(db)).find((t) => t.key === key);
+    if (!template) throw new Error(`Unknown template ${key}`);
+    reply = await buildDraft(db, template, message);
+  } else {
+    reply = {
+      subject: replySubject(message.subject) ?? "Xenaki Studio",
+      body: fillPlaceholders("{{χαιρετισμός}}\n\n\n\n{{υπογραφή}}", basicValues(message.fromName)),
+    };
+  }
+
+  await db.$transaction([
+    db.replyDraft.updateMany({ where: { messageId, status: "DRAFT" }, data: { status: "DISCARDED" } }),
+    db.replyDraft.create({
+      data: { messageId, toEmail: message.fromEmail, subject: reply.subject, body: reply.body, html: reply.html ?? null, template: key },
+    }),
+    ...(message.status === "NEW" ? [db.message.update({ where: { id: messageId }, data: { status: "DRAFTED" } })] : []),
+  ]);
   refresh(messageId);
 }
 
@@ -153,7 +229,7 @@ export async function markAsStudio(messageId: string): Promise<FormState> {
       text = await refetchText(message.mailbox, message.uid, message.externalId);
     }
     if (text === null) throw new UserError("Το email δεν βρέθηκε πια στο γραμματοκιβώτιο.");
-    const { categories } = classify({
+    const { categories, senderType } = classify({
       subject: message.subject ?? "",
       text,
       fromEmail: message.fromEmail,
@@ -163,7 +239,14 @@ export async function markAsStudio(messageId: string): Promise<FormState> {
     });
     await db.message.update({
       where: { id: messageId },
-      data: { isStudio: true, bodyText: text, categories, manuallyClassified: true, status: "NEW" },
+      data: {
+        isStudio: true,
+        bodyText: text,
+        categories,
+        senderType: message.senderType ?? senderType,
+        manuallyClassified: true,
+        status: "NEW",
+      },
     });
   } catch (err) {
     return toState(err);
@@ -183,6 +266,69 @@ export async function markAsPersonal(messageId: string) {
     }),
   ]);
   refresh(messageId);
+}
+
+// Sets the sender type for the message's address and remembers it (SenderRule), so all past
+// and future mail from that address gets the same type. Spam is emptied and hidden.
+export async function setSenderType(messageId: string, _state: FormState, formData: FormData): Promise<FormState> {
+  const user = await requireUser();
+  const value = formData.get("senderType");
+  if (typeof value !== "string" || !ALL_SENDER_TYPES.includes(value as SenderType)) {
+    return { error: "Επιλέξτε ταυτότητα αποστολέα." };
+  }
+  const type = value as SenderType;
+  try {
+    const message = await db.message.findUniqueOrThrow({ where: { id: messageId } });
+    const email = message.fromEmail;
+    // Mail without an address can only be typed on its own
+    const sameSender = email ? { fromEmail: email } : { id: messageId };
+
+    if (type === "SPAM") {
+      await db.$transaction([
+        ...(email
+          ? [db.senderRule.upsert({ where: { email }, create: { email, type, createdBy: user.name }, update: { type, createdBy: user.name } })]
+          : []),
+        db.replyDraft.deleteMany({ where: { message: sameSender, status: "DRAFT" } }),
+        db.message.updateMany({
+          where: { ...sameSender, status: { not: "REPLIED" } },
+          data: { senderType: "SPAM", isStudio: false, bodyText: null, status: "IGNORED", manuallyClassified: true },
+        }),
+        db.message.updateMany({ where: { ...sameSender, status: "REPLIED" }, data: { senderType: "SPAM", manuallyClassified: true } }),
+      ]);
+    } else {
+      // Filtered mail (bulk, spam) has no stored text: fetch it again to bring it into the studio inbox
+      let text = message.bodyText;
+      if (!message.isStudio && text === null && message.mailbox && message.uid !== null) {
+        text = await refetchText(message.mailbox, message.uid, message.externalId);
+      }
+      if (!message.isStudio && text === null) throw new UserError("Το email δεν βρέθηκε πια στο γραμματοκιβώτιο.");
+      const categories = message.isStudio
+        ? message.categories
+        : classify({ subject: message.subject ?? "", text: text ?? "", fromEmail: email, isBulk: false, knownContact: null, knownThread: true })
+            .categories;
+
+      await db.$transaction([
+        ...(email
+          ? [db.senderRule.upsert({ where: { email }, create: { email, type, createdBy: user.name }, update: { type, createdBy: user.name } })]
+          : []),
+        db.message.updateMany({ where: sameSender, data: { senderType: type } }),
+        db.message.update({
+          where: { id: messageId },
+          data: {
+            isStudio: true,
+            bodyText: text,
+            categories,
+            manuallyClassified: true,
+            ...(message.status === "IGNORED" && message.senderType === "SPAM" ? { status: "NEW" } : {}),
+          },
+        }),
+      ]);
+    }
+  } catch (err) {
+    return toState(err);
+  }
+  refresh(messageId);
+  return { ok: "Αποθηκεύτηκε για όλα τα email αυτού του αποστολέα." };
 }
 
 export async function setMessageStatus(messageId: string, status: "NEW" | "IGNORED") {

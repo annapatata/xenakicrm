@@ -6,7 +6,7 @@ import * as z from "zod";
 import { LEDGER_SIGN, buildMonthlyCharges } from "@/lib/billing";
 import { requireAdmin, requireUser } from "@/lib/dal";
 import { db } from "@/lib/db";
-import { ReferralSource, ShowWorkConsent, StudentGoal } from "@/generated/prisma/enums";
+import { ReferralSource, ShowWorkConsent, StudentGoal, StudentStatus } from "@/generated/prisma/enums";
 import { getOccurrences } from "@/lib/calendar";
 import { seasonOf } from "@/lib/dates";
 import { formatDate, formatPeriod, parseDateInput, todayInput } from "@/lib/format";
@@ -44,7 +44,8 @@ const seasonList = z
 const StudentSchema = z
   .object({
     firstName: requiredText("Συμπληρώστε το όνομα."),
-    lastName: requiredText("Συμπληρώστε το επώνυμο."),
+    // Interested students come from emails that often carry only a first name
+    lastName: optionalText,
     email: optionalEmail,
     phone: optionalText,
     phone2: optionalText,
@@ -68,9 +69,10 @@ const StudentSchema = z
     seasons: seasonList,
     registrationDate: dateInput,
     notes: optionalText,
-    active: checkbox,
+    status: z.enum(Object.values(StudentStatus) as [StudentStatus, ...StudentStatus[]]),
   })
   .superRefine((s, ctx) => {
+    if (!s.lastName && s.status !== "INTERESTED") ctx.addIssue({ code: "custom", message: "Συμπληρώστε το επώνυμο." });
     if (!s.isChild) return;
     if (!s.parentPhone) ctx.addIssue({ code: "custom", message: "Για παιδί χρειάζεται τηλέφωνο γονέα." });
     if (!s.emergencyPhone) ctx.addIssue({ code: "custom", message: "Για παιδί χρειάζεται τηλέφωνο έκτακτης ανάγκης." });
@@ -88,6 +90,7 @@ function parseStudent(formData: FormData) {
   const d = parsed.data;
   return {
     ...d,
+    lastName: d.lastName ?? "",
     birthdate: d.birthdate ? parseDateInput(d.birthdate) : null,
     registrationDate: parseDateInput(d.registrationDate),
   };
@@ -121,6 +124,14 @@ export async function updateStudent(id: string, _state: FormState, formData: For
   }
   revalidatePath("/students");
   redirect(`/students/${id}`);
+}
+
+// Interested students: whether the studio has got back to them yet
+export async function setContacted(studentId: string, contacted: boolean) {
+  await requireUser();
+  await db.student.update({ where: { id: studentId }, data: { contactedAt: contacted ? new Date() : null } });
+  revalidatePath("/students");
+  revalidatePath(`/students/${studentId}`);
 }
 
 // ---------------------------------------------------------------------------
@@ -187,9 +198,13 @@ export async function enrollStudent(studentId: string, _state: FormState, formDa
 
       // Record the season so returning students can be found (and notified first) later
       const season = seasonOf(start);
-      const student = await tx.student.findUniqueOrThrow({ where: { id: studentId }, select: { seasons: true } });
-      if (!student.seasons.includes(season)) {
-        await tx.student.update({ where: { id: studentId }, data: { seasons: [...student.seasons, season].sort() } });
+      const student = await tx.student.findUniqueOrThrow({ where: { id: studentId }, select: { seasons: true, status: true } });
+      if (!student.seasons.includes(season) || student.status !== "ACTIVE") {
+        // Enrolling makes an interested or inactive student active again
+        await tx.student.update({
+          where: { id: studentId },
+          data: { seasons: [...new Set([...student.seasons, season])].sort(), status: "ACTIVE" },
+        });
       }
     });
   } catch (err) {

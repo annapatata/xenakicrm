@@ -56,7 +56,7 @@ export default async function LessonPage(props: PageProps<"/lessons/[key]">) {
   const isEvent = occ.kind === "EVENT";
   const participantIds = new Set(guests.map((g) => g.studentId));
   const students = isEvent
-    ? await db.student.findMany({ where: { active: true }, orderBy: [{ lastName: "asc" }, { firstName: "asc" }] })
+    ? await db.student.findMany({ where: { status: "ACTIVE" }, orderBy: [{ lastName: "asc" }, { firstName: "asc" }] })
     : [];
 
   return (

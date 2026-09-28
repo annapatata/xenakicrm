@@ -1,6 +1,8 @@
 // Rule-based email classifier (Greek + English). Pure function, no I/O, so it can be
 // unit-tested and later swapped for an AI classifier without touching the rest.
 
+import type { LeadType, SenderType } from "@/generated/prisma/enums";
+
 export type Category =
   | "SCHEDULE"
   | "CLASS_INFO"
@@ -18,14 +20,18 @@ export type ClassifyInput = {
   fromEmail: string | null;
   // Newsletter / mailing list / no-reply sender
   isBulk: boolean;
-  // Sender is already a student, buyer or lead in the CRM
-  knownContact: "student" | "buyer" | "lead" | null;
+  // Sender is already a student (active/inactive), interested student, buyer or lead in the CRM
+  knownContact: "student" | "interested" | "buyer" | "lead" | null;
+  leadType?: LeadType | null;
   // Reply to an email the CRM sent
   knownThread: boolean;
+  // Sender type set by hand for this address (SenderRule)
+  senderRule?: SenderType | null;
 };
 
 export type ClassifyResult = {
   isStudio: boolean;
+  senderType: SenderType | null;
   categories: Category[];
   reasons: string[];
   score: number;
@@ -59,6 +65,16 @@ const NEGATIVE_TERMS: Rule[] = [
   { stems: ["λογαριασμοσ ρευματοσ", "λογαριασμοσ νερου", "εφορια", "taxisnet", "e-εφκα", "τραπεζα", "κωδικοσ επαληθευσησ", "verification code", "password reset"], weight: -6, label: "λογαριασμοί/τράπεζα/κωδικοί" },
 ];
 
+// Λογιστήριο: tax office, accountant, invoicing (the studio's ΟΙΚΟΝΟΜΙΚΑ / ΛΟΓΙΣΤΗΡΙΟ rules).
+// Checked on the subject and sender address only, so a customer mentioning an invoice isn't caught.
+const ACCOUNTING_STEMS = ["τιμολογ", "παραστατικ", "φπα", "ααδε", "gsis", "myoffice", "my office", "mydata", "εξωδικαστικ", "λογιστ", "invoice"];
+
+// Subject words of promotional mail (the studio's SPAM RULES); bulk senders count too
+const SPAM_STEMS = ["unsubscribe", "promotion", "giveaway", "winner", "κερδισατε", "κερδισε", "προσφορα περιορισμενου χρονου", "undelivered mail"];
+
+const LESSON_CATEGORIES: Category[] = ["SCHEDULE", "CLASS_INFO", "PRICES", "WHEEL", "CHILDREN", "TRIAL_REQUEST"];
+const BUYER_CATEGORIES: Category[] = ["PRODUCT_INQUIRY", "ORDER", "COLLABORATION"];
+
 // What the sender is asking about
 const INTENTS: { category: Category; stems: string[] }[] = [
   { category: "SCHEDULE", stems: ["προγραμμα", "ωραριο", "ποιεσ μερεσ", "τι μερεσ", "τι ωρα", "ποτε γινοντ", "ποιεσ ωρεσ", "schedule", "timetable", "what days", "what time"] },
@@ -72,7 +88,7 @@ const INTENTS: { category: Category; stems: string[] }[] = [
   { category: "COLLABORATION", stems: ["συνεργασ", "χονδρικ", "b2b", "wholesale", "collaboration", "partnership"] },
 ];
 
-function matches(text: string, stem: string): boolean {
+export function matches(text: string, stem: string): boolean {
   const s = normalize(stem).replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
   return new RegExp(`(^|[^\\p{L}\\p{N}])${s}`, "u").test(text);
 }
@@ -113,14 +129,29 @@ export function classify(input: ClassifyInput): ClassifyResult {
     reasons.push(`+${intentPoints} θέματα: ${categories.join(", ")}`);
   }
 
+  const header = normalize(`${input.subject}\n${input.fromEmail ?? ""}`);
+  const accountingHit = ACCOUNTING_STEMS.find((s) => matches(header, s));
+  const spamHit = SPAM_STEMS.find((s) => matches(header, s));
+
   let isStudio: boolean;
-  if (input.knownThread) {
+  if (input.senderRule === "SPAM") {
+    isStudio = false;
+    reasons.unshift("αποστολέας χαρακτηρισμένος ως σπαμ");
+  } else if (input.senderRule) {
+    isStudio = true;
+    reasons.unshift("αποστολέας χαρακτηρισμένος χειροκίνητα");
+  } else if (input.knownThread) {
     isStudio = true;
     reasons.unshift("απάντηση σε email του εργαστηρίου");
   } else if (input.knownContact) {
     isStudio = true;
-    const who = { student: "μαθητής", buyer: "αγοραστής", lead: "ενδιαφερόμενος" }[input.knownContact];
+    const who = { student: "μαθητής", interested: "ενδιαφερόμενος μαθητής", buyer: "αγοραστής", lead: "ενδιαφερόμενος" }[
+      input.knownContact
+    ];
     reasons.unshift(`γνωστός ${who}`);
+  } else if (accountingHit) {
+    isStudio = true;
+    reasons.unshift(`λογιστήριο («${accountingHit}»)`);
   } else if (input.isBulk) {
     isStudio = false;
     reasons.unshift("μαζική αποστολή / newsletter");
@@ -128,5 +159,38 @@ export function classify(input: ClassifyInput): ClassifyResult {
     isStudio = score >= STUDIO_THRESHOLD;
   }
 
-  return { isStudio, categories: isStudio ? categories : [], reasons, score };
+  const kept = isStudio ? categories : [];
+  const senderType = senderTypeFor(input, kept, { accounting: Boolean(accountingHit), spam: Boolean(spamHit) });
+  return { isStudio, senderType, categories: kept, reasons, score };
+}
+
+// ΤΑΥΤΟΤΗΤΑ ΑΠΟΣΤΟΛΕΑ: a hand-set type wins, then a match in the CRM's students/buyers,
+// then keywords. Only matched contacts are STUDENT / BUYER; everyone else is a "possible" type.
+function senderTypeFor(
+  input: ClassifyInput,
+  categories: Category[],
+  hits: { accounting: boolean; spam: boolean },
+): SenderType | null {
+  if (input.senderRule) return input.senderRule;
+  if (input.knownContact === "student") return "STUDENT";
+  if (input.knownContact === "interested") return "POSSIBLE_STUDENT";
+  if (input.knownContact === "buyer") return "BUYER";
+  if (input.knownContact === "lead" && input.leadType === "POSSIBLE_STUDENT") return "POSSIBLE_STUDENT";
+  if (input.knownContact === "lead" && (input.leadType === "POSSIBLE_BUYER" || input.leadType === "COLLABORATOR")) {
+    return "POSSIBLE_BUYER";
+  }
+  if (hits.accounting) return "ACCOUNTING";
+  if (input.isBulk || hits.spam) return "POSSIBLE_SPAM";
+
+  // The subject says best what the email is about ("Παραγγελία 252845" often mentions lessons
+  // in the signature); if it doesn't settle it, the side with more topics in the text wins
+  const subject = normalize(input.subject);
+  const inSubject = INTENTS.filter((i) => i.stems.some((s) => matches(subject, s))).map((i) => i.category);
+  for (const cats of [inSubject, categories]) {
+    const lesson = cats.filter((c) => LESSON_CATEGORIES.includes(c)).length;
+    const buyer = cats.filter((c) => BUYER_CATEGORIES.includes(c)).length;
+    if (lesson > buyer) return "POSSIBLE_STUDENT";
+    if (buyer > lesson) return "POSSIBLE_BUYER";
+  }
+  return null;
 }

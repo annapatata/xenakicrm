@@ -5,7 +5,7 @@ import { db } from "@/lib/db";
 import { UserError } from "@/lib/forms";
 import { getMailConfig, type MailConfig } from "@/lib/mail/config";
 import { ingestEmail, parseEmailText, type IngestOutcome, type RawEmail } from "@/lib/mail/ingest";
-import { loadTemplateData } from "@/lib/mail/template-data";
+import { loadTemplates } from "@/lib/mail/reply-templates";
 
 // Only the start of each email is downloaded: enough for headers and text, skips big attachments
 const MAX_SOURCE_BYTES = 256 * 1024;
@@ -95,10 +95,10 @@ export async function syncMailbox(): Promise<SyncResult> {
   }
 
   // Process after the IMAP connection is closed (DB work doesn't hold the mailbox open)
-  const templateData = await loadTemplateData();
+  const templates = await loadTemplates(db);
   const result: SyncResult = { fetched: raws.length, duplicate: 0, "own-reply": 0, studio: 0, personal: 0 };
   for (const raw of raws) {
-    result[await ingestEmail(db, raw, { templateData })]++;
+    result[await ingestEmail(db, raw, { templates })]++;
   }
 
   await db.mailSyncState.upsert({
@@ -136,6 +136,9 @@ export async function sendEmail(opts: {
   to: string;
   subject: string;
   text: string;
+  // The designed email; images in it are cid: references to `inlineImages`
+  html?: string | null;
+  inlineImages?: { cid: string; fileName: string; contentType: string; data: Uint8Array }[];
   inReplyTo: string | null;
   references: string | null;
 }): Promise<string> {
@@ -153,6 +156,14 @@ export async function sendEmail(opts: {
       to: opts.to,
       subject: opts.subject,
       text: opts.text,
+      html: opts.html ?? undefined,
+      attachments: opts.inlineImages?.map((i) => ({
+        cid: i.cid,
+        filename: i.fileName,
+        contentType: i.contentType,
+        content: Buffer.from(i.data),
+        contentDisposition: "inline" as const,
+      })),
       // Keeps the reply in the customer's conversation thread
       inReplyTo: opts.inReplyTo ?? undefined,
       references: opts.references ?? undefined,
