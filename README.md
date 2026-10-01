@@ -47,6 +47,7 @@ Privacy: personal emails are classified in memory; only sender, subject and date
 |---|---|
 | `npm run dev` | Start the dev server |
 | `npm run build` | Production build |
+| `npm run vercel-build` | What Vercel runs on deploy: applies pending migrations to its database, then builds |
 | `npm run db:migrate` | Create/apply a migration after editing `prisma/schema.prisma` |
 | `npm run db:seed` | Load reference data (`prisma/seed.ts`) |
 | `npm run db:seed:sample` | Dev only: fake students, buyers, products, orders (skips if students exist) |
