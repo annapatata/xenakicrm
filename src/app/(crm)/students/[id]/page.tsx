@@ -40,6 +40,7 @@ import {
   chargeMonth,
   chargeRegistration,
   deleteLedgerEntry,
+  deleteStudent,
   endEnrollment,
   enrollStudent,
   setContacted,
@@ -152,9 +153,20 @@ export default async function StudentPage(props: PageProps<"/students/[id]">) {
         subtitle={`Εγγραφή από ${formatDate(student.registrationDate)}`}
         back={{ href: "/students", label: "Μαθητές" }}
         actions={
-          <LinkButton href={`/students/${id}/edit`} secondary>
-            Επεξεργασία
-          </LinkButton>
+          <>
+            <LinkButton href={`/students/${id}/edit`} secondary>
+              Επεξεργασία
+            </LinkButton>
+            {user.role === "ADMIN" && (
+              <ConfirmButton
+                action={deleteStudent.bind(null, id)}
+                confirm={`Οριστική διαγραφή του μαθητή ${fullName(student)} μαζί με τις εγγραφές, τις παρουσίες και την καρτέλα πληρωμών του;`}
+                className={`${secondaryButtonClass} text-red-700 hover:bg-red-50`}
+              >
+                Διαγραφή
+              </ConfirmButton>
+            )}
+          </>
         }
       />
 

@@ -49,3 +49,6 @@ next-env.d.ts
 
 # database dumps (personal data)
 /backups
+
+# generated label sheets (prices)
+/labels

@@ -11,6 +11,7 @@ const LINKS = [
   { href: "/buyers", label: "Αγοραστές" },
   { href: "/orders", label: "Παραγγελίες" },
   { href: "/products", label: "Προϊόντα" },
+  { href: "/display", label: "Έκθεση" },
   { href: "/inbox", label: "Εισερχόμενα" },
   { href: "/templates", label: "Πρότυπα email" },
 ];

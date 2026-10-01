@@ -4,7 +4,7 @@ import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import * as z from "zod";
 import { Prisma } from "@/generated/prisma/client";
-import { requireUser } from "@/lib/dal";
+import { requireAdmin, requireUser } from "@/lib/dal";
 import { db } from "@/lib/db";
 import { checkbox, firstIssue, formToObject, money, optionalText, requiredText, type FormState } from "@/lib/forms";
 
@@ -70,4 +70,14 @@ export async function createProduct(_state: FormState, formData: FormData): Prom
 
 export async function updateProduct(id: string, _state: FormState, formData: FormData): Promise<FormState> {
   return save(id, formData);
+}
+
+// Removes the product with its stock and display spots; order lines keep their text, unlinked
+export async function deleteProduct(id: string) {
+  await requireAdmin();
+  await db.product.delete({ where: { id } });
+  revalidatePath("/products");
+  revalidatePath("/display");
+  revalidatePath("/orders", "layout");
+  redirect("/products");
 }

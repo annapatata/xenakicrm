@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { ActionForm } from "@/components/action-form";
+import { ConfirmButton } from "@/components/confirm-button";
 import {
   Badge,
   Card,
@@ -14,6 +15,7 @@ import {
   Table,
   Td,
   linkClass,
+  secondaryButtonClass,
 } from "@/components/ui";
 import { requireUser } from "@/lib/dal";
 import { db } from "@/lib/db";
@@ -21,12 +23,13 @@ import { formatDate, formatDateTime, formatMoney } from "@/lib/format";
 import { getColorSuggestions } from "@/lib/products";
 import { MOVEMENT_LABELS, STAGES, STAGE_LABELS } from "@/lib/stock-labels";
 import { OrderStatusBadge } from "../../orders/status";
+import { deleteProduct } from "../actions";
 import { advanceStock, changeStock, countStockAction } from "../stock-actions";
 
 const cm = (v: { toString(): string } | null) => (v === null ? null : `${v.toString().replace(/\.0$/, "")}`);
 
 export default async function ProductPage(props: PageProps<"/products/[id]">) {
-  await requireUser();
+  const user = await requireUser();
   const { id } = await props.params;
 
   const [product, colors] = await Promise.all([
@@ -34,6 +37,7 @@ export default async function ProductPage(props: PageProps<"/products/[id]">) {
       where: { id },
       include: {
         stock: { where: { quantity: { gt: 0 } }, orderBy: [{ stage: "asc" }, { color: "asc" }] },
+        displayItems: { select: { section: true }, orderBy: { section: "asc" } },
         stockMovements: { orderBy: { createdAt: "desc" }, take: 30 },
         orderItems: {
           include: { order: { include: { buyer: { select: { id: true, name: true } } } } },
@@ -60,12 +64,31 @@ export default async function ProductPage(props: PageProps<"/products/[id]">) {
             {product.name} {!product.active && <Badge>Ανενεργό</Badge>}
           </>
         }
-        subtitle={[product.sku, product.category, product.type, product.series].filter(Boolean).join(" · ")}
+        subtitle={[
+          product.sku,
+          product.category,
+          product.type,
+          product.series,
+          product.displayItems.length > 0 && `Έκθεση: ${product.displayItems.map((d) => d.section).join(", ")}`,
+        ]
+          .filter(Boolean)
+          .join(" · ")}
         back={{ href: "/products", label: "Προϊόντα" }}
         actions={
-          <LinkButton href={`/products/${id}/edit`} secondary>
-            Επεξεργασία
-          </LinkButton>
+          <>
+            <LinkButton href={`/products/${id}/edit`} secondary>
+              Επεξεργασία
+            </LinkButton>
+            {user.role === "ADMIN" && (
+              <ConfirmButton
+                action={deleteProduct.bind(null, id)}
+                confirm={`Οριστική διαγραφή του προϊόντος ${product.name} μαζί με το απόθεμά του;`}
+                className={`${secondaryButtonClass} text-red-700 hover:bg-red-50`}
+              >
+                Διαγραφή
+              </ConfirmButton>
+            )}
+          </>
         }
       />
 

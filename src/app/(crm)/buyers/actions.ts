@@ -3,7 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import * as z from "zod";
-import { requireUser } from "@/lib/dal";
+import { requireAdmin, requireUser } from "@/lib/dal";
 import { db } from "@/lib/db";
 import {
   firstIssue,
@@ -60,4 +60,14 @@ export async function updateBuyer(id: string, _state: FormState, formData: FormD
   await db.buyer.update({ where: { id }, data: parsed.data });
   revalidatePath("/buyers");
   redirect(`/buyers/${id}`);
+}
+
+// Removes the buyer together with their orders (lines, payments, notes); emails stay, unlinked
+export async function deleteBuyer(id: string) {
+  await requireAdmin();
+  await db.$transaction([db.order.deleteMany({ where: { buyerId: id } }), db.buyer.delete({ where: { id } })]);
+  revalidatePath("/buyers");
+  revalidatePath("/orders");
+  revalidatePath("/products", "layout");
+  redirect("/buyers");
 }

@@ -1,15 +1,28 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { Card, DetailList, EmptyState, LinkButton, PageHeader, Stat, Table, Td, linkClass } from "@/components/ui";
+import { ConfirmButton } from "@/components/confirm-button";
+import {
+  Card,
+  DetailList,
+  EmptyState,
+  LinkButton,
+  PageHeader,
+  Stat,
+  Table,
+  Td,
+  linkClass,
+  secondaryButtonClass,
+} from "@/components/ui";
 import { EMPTY_STATS, getBuyerStats } from "@/lib/buyers";
 import { requireUser } from "@/lib/dal";
 import { db } from "@/lib/db";
 import { formatDate, formatMoney } from "@/lib/format";
 import { SALE_TYPE_LABELS } from "@/lib/orders";
 import { OrderStatusBadge } from "../../orders/status";
+import { deleteBuyer } from "../actions";
 
 export default async function BuyerPage(props: PageProps<"/buyers/[id]">) {
-  await requireUser();
+  const user = await requireUser();
   const { id } = await props.params;
 
   const buyer = await db.buyer.findUnique({
@@ -64,6 +77,19 @@ export default async function BuyerPage(props: PageProps<"/buyers/[id]">) {
             <LinkButton href={`/buyers/${id}/edit`} secondary>
               Επεξεργασία
             </LinkButton>
+            {user.role === "ADMIN" && (
+              <ConfirmButton
+                action={deleteBuyer.bind(null, id)}
+                confirm={
+                  buyer.orders.length > 0
+                    ? `Οριστική διαγραφή του αγοραστή ${buyer.name} ΜΑΖΙ με ${buyer.orders.length} παραγγελίες/προσφορές του (είδη και πληρωμές);`
+                    : `Οριστική διαγραφή του αγοραστή ${buyer.name};`
+                }
+                className={`${secondaryButtonClass} text-red-700 hover:bg-red-50`}
+              >
+                Διαγραφή
+              </ConfirmButton>
+            )}
           </>
         }
       />

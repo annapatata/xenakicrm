@@ -403,8 +403,23 @@ model Product {
   orderItems     OrderItem[]
   stock          ProductStock[]
   stockMovements StockMovement[]
+  displayItems   DisplayItem[]
 
   @@index([category])
+}
+
+// A product on show in the gallery. Sections are the shelf areas of the exhibition space
+// ("Α" to "Η", see src/lib/display.ts); how many pieces stand there is not tracked.
+model DisplayItem {
+  id        String   @id @default(cuid())
+  section   String
+  productId String
+  product   Product  @relation(fields: [productId], references: [id], onDelete: Cascade)
+  createdAt DateTime @default(now())
+  createdBy String?
+
+  @@unique([section, productId])
+  @@index([productId])
 }
 
 // ---------------------------------------------------------------------------

@@ -352,3 +352,13 @@ export async function deleteLedgerEntry(entryId: string) {
   revalidatePath(`/students/${entry.studentId}`);
   revalidatePath("/students");
 }
+
+// Removes the student with their enrollments, attendance and balance; emails stay, unlinked
+export async function deleteStudent(id: string) {
+  await requireAdmin();
+  await db.student.delete({ where: { id } });
+  revalidatePath("/students");
+  revalidatePath("/classes");
+  revalidatePath("/");
+  redirect("/students");
+}
