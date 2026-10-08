@@ -62,7 +62,12 @@ export async function ingestEmail(
     return "duplicate";
   }
   // Our own sent reply showing up in the inbox (e.g. when testing by emailing yourself)
-  if (parsed.messageId && (await client.replyDraft.count({ where: { sentMessageId: parsed.messageId } })) > 0) {
+  if (
+    parsed.messageId &&
+    (await client.replyDraft.count({ where: { sentMessageId: parsed.messageId } })) +
+      (await client.outgoingEmail.count({ where: { sentMessageId: parsed.messageId } })) >
+      0
+  ) {
     return "own-reply";
   }
 
@@ -73,12 +78,14 @@ export async function ingestEmail(
   const references = Array.isArray(parsed.references) ? parsed.references : parsed.references ? [parsed.references] : [];
   const threadIds = [parsed.inReplyTo, ...references].filter((x): x is string => Boolean(x));
 
-  const [rule, student, buyer, lead, threadHits] = await Promise.all([
+  const [rule, student, buyer, lead, replyHits, outgoingHits] = await Promise.all([
     from.email ? client.senderRule.findUnique({ where: { email: from.email } }) : null,
     from.email ? client.student.findFirst({ where: { email: { equals: from.email, mode: "insensitive" } } }) : null,
     from.email ? client.buyer.findFirst({ where: { email: { equals: from.email, mode: "insensitive" } } }) : null,
     from.email ? client.lead.findFirst({ where: { email: { equals: from.email, mode: "insensitive" } }, orderBy: { createdAt: "desc" } }) : null,
     threadIds.length ? client.replyDraft.count({ where: { sentMessageId: { in: threadIds } } }) : 0,
+    // Answers to an email the studio started from a student's or buyer's page
+    threadIds.length ? client.outgoingEmail.count({ where: { sentMessageId: { in: threadIds } } }) : 0,
   ]);
 
   const result = classify({
@@ -88,7 +95,7 @@ export async function ingestEmail(
     isBulk: isBulkMail(parsed, from.email),
     knownContact: student ? (student.status === "INTERESTED" ? "interested" : "student") : buyer ? "buyer" : lead ? "lead" : null,
     leadType: lead?.type ?? null,
-    knownThread: threadHits > 0,
+    knownThread: replyHits + outgoingHits > 0,
     senderRule: rule?.type ?? null,
   });
 
@@ -137,7 +144,12 @@ export async function ingestEmail(
           },
         })
       ).id;
-      if (lead) await tx.lead.update({ where: { id: lead.id }, data: { studentId, status: "CONVERTED" } });
+      if (lead) {
+        await tx.lead.update({ where: { id: lead.id }, data: { studentId, status: "CONVERTED" } });
+        // Mailing-list emails they got (or are waiting for) move to their new student page
+        await tx.outgoingEmail.updateMany({ where: { leadId: lead.id }, data: { studentId } });
+        await tx.campaignRecipient.updateMany({ where: { leadId: lead.id }, data: { studentId } });
+      }
     } else if (!student && !buyer && !lead && from.email) {
       if (result.senderType === "POSSIBLE_BUYER") {
         leadId = (
@@ -177,6 +189,7 @@ export async function ingestEmail(
           body: reply.body,
           html: reply.html,
           template: template.key,
+          attachOrderId: reply.attachOrderId,
         },
       });
       await tx.message.update({ where: { id: message.id }, data: { status: "DRAFTED" } });

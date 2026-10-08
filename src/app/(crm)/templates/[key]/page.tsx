@@ -6,7 +6,10 @@ import { db } from "@/lib/db";
 import type { Keyword } from "@/lib/mail/default-templates";
 import { ALL_SENDER_TYPES, SENDER_TYPE_LABELS, TEMPLATE_GROUP_LABELS } from "@/lib/mail/labels";
 import { loadTemplates, previewHtml } from "@/lib/mail/reply-templates";
-import { updateTemplate } from "../actions";
+import { ConfirmButton } from "@/components/confirm-button";
+import { formatDateTime } from "@/lib/format";
+import { restoreTemplateVersion, updateTemplate } from "../actions";
+import { HtmlEditor } from "./html-editor";
 
 const PLACEHOLDERS: [string, string][] = [
   ["{{χαιρετισμός}}", "«Καλησπέρα σας Μαρία,» (με το μικρό όνομα του αποστολέα, αν υπάρχει)"],
@@ -27,6 +30,11 @@ export default async function TemplatePage(props: PageProps<"/templates/[key]">)
     ? (await db.replyTemplate.findUnique({ where: { key: template.key }, select: { html: true } }))?.html
     : null;
   const preview = html ? await previewHtml(db, template.key, html) : null;
+  const versions = await db.replyTemplateVersion.findMany({
+    where: { templateKey: template.key },
+    orderBy: { createdAt: "desc" },
+    select: { id: true, createdAt: true, replacedBy: true, subject: true },
+  });
 
   return (
     <div className="space-y-6">
@@ -51,17 +59,7 @@ export default async function TemplatePage(props: PageProps<"/templates/[key]">)
           {preview ? (
             <div className="space-y-1">
               <span className="block text-sm font-medium">Email (όπως θα σταλεί)</span>
-              <iframe
-                title="Προεπισκόπηση"
-                srcDoc={preview}
-                sandbox="allow-same-origin allow-popups"
-                className="h-[70vh] w-full rounded border border-stone-200 bg-white"
-              />
-              <p className="text-xs text-stone-500">
-                Το σχέδιο έρχεται από το email του Outlook στον φάκελο emails. Για αλλαγές, διορθώστε το email στο Outlook,
-                αποθηκεύστε το ξανά ως .msg και τρέξτε την εισαγωγή προτύπων.
-              </p>
-              <input type="hidden" name="body" value={template.body} />
+              <HtmlEditor key={preview.length + template.updatedAt.getTime()} templateKey={template.key} preview={preview} />
             </div>
           ) : (
             <TextArea label="Κείμενο" name="body" required defaultValue={template.body} rows={22} className="font-mono" />
@@ -115,6 +113,35 @@ export default async function TemplatePage(props: PageProps<"/templates/[key]">)
           <Checkbox label="Ενεργό" name="active" defaultChecked={template.active} />
         </div>
       </ActionForm>
+
+      <section className="max-w-4xl space-y-2">
+        <h2 className="text-sm font-medium">Προηγούμενες εκδόσεις</h2>
+        {versions.length === 0 ? (
+          <p className="text-sm text-stone-500">Δεν έχει αλλάξει ακόμα από το CRM.</p>
+        ) : (
+          <ul className="divide-y divide-stone-100 rounded border border-stone-200 bg-white text-sm">
+            {versions.map((v, i) => (
+              <li key={v.id} className="flex flex-wrap items-center justify-between gap-2 px-3 py-2">
+                <span>
+                  Όπως ήταν πριν την αλλαγή της {formatDateTime(v.createdAt)} ({v.replacedBy})
+                  {i === versions.length - 1 && versions.length < 30 && <span className="text-stone-500"> · η αρχική μορφή</span>}
+                </span>
+                <ConfirmButton
+                  action={restoreTemplateVersion.bind(null, v.id)}
+                  confirm="Επαναφορά αυτής της έκδοσης; Η τωρινή μορφή κρατιέται κι αυτή στις εκδόσεις."
+                  className="text-xs text-stone-600 underline hover:text-stone-900"
+                >
+                  Επαναφορά
+                </ConfirmButton>
+              </li>
+            ))}
+          </ul>
+        )}
+        <p className="text-xs text-stone-500">
+          Κρατιούνται οι τελευταίες 30. Προσοχή: αν ξανατρέξει η εισαγωγή προτύπων από τα αρχεία του Outlook, αντικαθιστά τις
+          αλλαγές που έγιναν εδώ.
+        </p>
+      </section>
     </div>
   );
 }

@@ -67,7 +67,7 @@ export function DraftEditor({
           disabled={busy || !sendEnabled}
           title={sendEnabled ? undefined : "Η αποστολή είναι απενεργοποιημένη (MAIL_SEND_ENABLED=false)"}
           onClick={() => {
-            if (window.confirm(`Αποστολή της απάντησης στο ${to};`)) submit("send");
+            if (window.confirm(`Αποστολή στο ${to};`)) submit("send");
           }}
         >
           {sending ? "Αποστολή..." : "Αποστολή"}

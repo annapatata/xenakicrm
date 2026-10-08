@@ -120,7 +120,9 @@ const DetailsSchema = z.object({
   invoiceNumber: optionalText,
   invoiceDate: optionalDate,
   myDataMark: optionalText,
+  deliveryTerms: optionalText,
   notes: optionalText,
+  customerNotes: optionalText,
 });
 
 export async function updateOrderDetails(orderId: string, _state: FormState, formData: FormData): Promise<FormState> {

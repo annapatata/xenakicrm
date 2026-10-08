@@ -7,6 +7,7 @@ import {
   DetailList,
   EmptyState,
   Field,
+  LinkButton,
   PageHeader,
   Select,
   Stat,
@@ -65,15 +66,25 @@ export default async function OrderPage(props: PageProps<"/orders/[id]">) {
         subtitle={`${formatDate(order.orderDate)} · ${SALE_TYPE_LABELS[order.saleType]} · ${pieces} τεμ.`}
         back={{ href: "/orders", label: "Παραγγελίες" }}
         actions={
-          user.role === "ADMIN" && (
-            <ConfirmButton
-              action={deleteOrder.bind(null, id)}
-              confirm={`Οριστική διαγραφή της παραγγελίας ${order.number ?? ""} (${order.buyer.name}) μαζί με τα είδη και τις πληρωμές της;`}
-              className={`${secondaryButtonClass} text-red-700 hover:bg-red-50`}
-            >
-              Διαγραφή
-            </ConfirmButton>
-          )
+          <>
+            <a href={`/api/orders/${id}/pdf`} target="_blank" rel="noopener" className={secondaryButtonClass}>
+              PDF {order.status === "QUOTE" ? "προσφοράς" : "παραγγελίας"}
+            </a>
+            {(order.buyer.email || order.buyer.email2) && (
+              <LinkButton href={`/email/new?buyer=${order.buyerId}&order=${id}`} secondary>
+                ✉ Αποστολή με email
+              </LinkButton>
+            )}
+            {user.role === "ADMIN" && (
+              <ConfirmButton
+                action={deleteOrder.bind(null, id)}
+                confirm={`Οριστική διαγραφή της παραγγελίας ${order.number ?? ""} (${order.buyer.name}) μαζί με τα είδη και τις πληρωμές της;`}
+                className={`${secondaryButtonClass} text-red-700 hover:bg-red-50`}
+              >
+                Διαγραφή
+              </ConfirmButton>
+            )}
+          </>
         }
       />
 
@@ -178,7 +189,19 @@ export default async function OrderPage(props: PageProps<"/orders/[id]">) {
               <Field label="Ημ. τιμολογίου" name="invoiceDate" type="date" defaultValue={toDateInput(order.invoiceDate)} />
             </div>
             <Field label="MARK myDATA" name="myDataMark" defaultValue={order.myDataMark ?? ""} />
-            <TextArea label="Σημειώσεις" name="notes" defaultValue={order.notes ?? ""} />
+            <Field
+              label="Όροι παράδοσης"
+              name="deliveryTerms"
+              defaultValue={order.deliveryTerms ?? ""}
+              hint="Στο PDF, μετά το «ΠΑΡΑΔΟΣΗ:»."
+            />
+            <TextArea
+              label="Σημειώσεις για τον πελάτη"
+              name="customerNotes"
+              defaultValue={order.customerNotes ?? ""}
+              placeholder="Εμφανίζονται στο κουτί «Σημειώσεις» του PDF"
+            />
+            <TextArea label="Εσωτερικές σημειώσεις" name="notes" defaultValue={order.notes ?? ""} />
           </ActionForm>
           {(order.productionDays !== null || order.deliveryTerms) && (
             <p className="mt-3 text-xs text-stone-500">

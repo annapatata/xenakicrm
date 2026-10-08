@@ -81,3 +81,35 @@ export function htmlToText(html: string): string {
 export function referencedCids(html: string): Set<string> {
   return new Set([...html.matchAll(/["']cid:([^"']+)["']/gi)].map((m) => m[1]));
 }
+
+// Marks the <base> the CRM adds to its previews, so it can be taken out again
+export const PREVIEW_BASE = '<base target="_blank" data-crm-preview>';
+
+// Turns the html the in-CRM editor returns (the browser's version of the preview) back into the
+// template as it is stored and sent:
+// - images shown from /api/template-images/<id> become cid:<cid> again
+// - Outlook's "<![if !vml]>...<![endif]>" blocks, which the browser turned into comments, are restored
+// - what came before <html> in the original (line breaks, doctype) is kept
+// - scripts and on...= handlers are dropped (the editor never adds them)
+// Throws on an image id that isn't one of the template's images.
+export function htmlFromEditor(
+  original: string,
+  edited: string,
+  images: { id: string; cid: string }[],
+): string {
+  const cidOf = new Map(images.map((i) => [i.id, i.cid]));
+  const html = edited
+    .replace(/<base\b[^>]*data-crm-preview[^>]*>/gi, "")
+    .replace(/<script\b[\s\S]*?<\/script>/gi, "")
+    .replace(/\s+on[a-z]+\s*=\s*("[^"]*"|'[^']*'|[^\s>]+)/gi, "")
+    .replace(/(?:https?:\/\/[^"'\s()]*?)?\/api\/template-images\/(\w+)/g, (_, id: string) => {
+      const cid = cidOf.get(id);
+      if (!cid) throw new Error(`Unknown template image ${id}`);
+      return `cid:${cid}`;
+    })
+    // A real conditional comment keeps "<![endif]" inside it; these two forms only come from <![if ...]> / <![endif]>
+    .replace(/<!--(\[if [^\]>]*\])-->/g, "<!$1>")
+    .replace(/<!--\[endif\]-->/g, "<![endif]>");
+  const start = original.search(/<html[\s>]/i);
+  return (start > 0 ? original.slice(0, start) : "") + html.slice(Math.max(0, html.search(/<html[\s>]/i)));
+}

@@ -3,7 +3,7 @@
 // import) so mail sync and scripts can use it too.
 
 import type { PrismaClient, ReplyTemplate } from "@/generated/prisma/client";
-import { escapeHtml } from "@/lib/mail/html";
+import { PREVIEW_BASE, escapeHtml } from "@/lib/mail/html";
 import { DEFAULT_TEMPLATES, SIGNATURE, type Keyword } from "@/lib/mail/default-templates";
 import type { ScorableTemplate } from "@/lib/mail/suggest";
 import { formatDate, formatMoney } from "@/lib/format";
@@ -67,10 +67,15 @@ export function unfilledPlaceholders(text: string): string[] {
   return [...new Set([...text.matchAll(PLACEHOLDER)].map((m) => m[1]))];
 }
 
-// The order a reply is about: an order number written in the email, else the sender's latest order
-async function findOrder(client: Client, buyerId: string | null, text: string) {
+// Templates whose email says the offer/order sheet is attached, so the order's PDF goes with them.
+// (The invoice template also mentions an attachment, but that is the official invoice from accounting.)
+export const ORDER_SHEET_TEMPLATES = new Set(["quote_retail", "quote_wholesale", "order_confirmation", "order_returning_partner"]);
+
+// The order a reply is about: the one given, else an order number written in the email, else the sender's latest order
+async function findOrder(client: Client, buyerId: string | null, text: string, orderId?: string | null) {
   const numbers = [...new Set(text.match(/\b\d{6}\b/g) ?? [])];
   const include = { items: true, payments: true } as const;
+  if (orderId) return client.order.findUnique({ where: { id: orderId }, include });
   if (numbers.length) {
     const byNumber = await client.order.findFirst({
       where: { number: { in: numbers }, ...(buyerId ? { buyerId } : {}) },
@@ -86,7 +91,15 @@ async function findOrder(client: Client, buyerId: string | null, text: string) {
   });
 }
 
-export type BuiltDraft = { subject: string; body: string; html: string | null; orderNumber: string | null; missing: string[] };
+export type BuiltDraft = {
+  subject: string;
+  body: string;
+  html: string | null;
+  orderNumber: string | null;
+  // The order whose PDF should go with the email (order-sheet templates only)
+  attachOrderId: string | null;
+  missing: string[];
+};
 
 // Greeting and signature, used by every reply
 export function basicValues(fromName: string | null): Record<string, string> {
@@ -112,13 +125,17 @@ export function replySubject(original: string | null): string | null {
 export async function buildDraft(
   client: Client,
   template: Omit<ReplyTemplate, "html">,
-  message: { fromName: string | null; subject: string | null; bodyText: string | null; buyerId: string | null },
+  message: { fromName: string | null; subject: string | null; bodyText: string | null; buyerId: string | null; orderId?: string | null },
 ): Promise<BuiltDraft> {
   const values = basicValues(message.fromName);
+  let attachOrderId: string | null = null;
 
   if (template.group === "ORDERS") {
-    const order = await findOrder(client, message.buyerId, `${message.subject ?? ""}\n${message.bodyText ?? ""}`);
+    const order = await findOrder(client, message.buyerId, `${message.subject ?? ""}\n${message.bodyText ?? ""}`, message.orderId);
     if (order) {
+      // Only the sender's own order: a number quoted by an unknown sender must not send someone else's sheet
+      const theirs = message.orderId === order.id || (message.buyerId !== null && order.buyerId === message.buyerId);
+      if (ORDER_SHEET_TEMPLATES.has(template.key) && theirs) attachOrderId = order.id;
       const paid = order.payments.reduce((sum, p) => sum + Number(p.amount), 0);
       const deposit = order.depositAmount !== null ? Number(order.depositAmount) : null;
       const set = (key: string, value: string | null | undefined) => {
@@ -144,6 +161,7 @@ export async function buildDraft(
     body,
     html,
     orderNumber: values["αριθμός_παραγγελίας"] ?? null,
+    attachOrderId,
     missing: unfilledPlaceholders(`${subject}\n${html ?? body}`),
   };
 }
@@ -153,5 +171,5 @@ export async function previewHtml(client: Pick<PrismaClient, "templateImage">, t
   const images = await client.templateImage.findMany({ where: { templateKey }, select: { id: true, cid: true } });
   let out = html;
   for (const image of images) out = out.split(`cid:${image.cid}`).join(`/api/template-images/${image.id}`);
-  return out.replace(/<head([^>]*)>/i, '<head$1><base target="_blank">');
+  return out.replace(/<head([^>]*)>/i, `<head$1>${PREVIEW_BASE}`);
 }

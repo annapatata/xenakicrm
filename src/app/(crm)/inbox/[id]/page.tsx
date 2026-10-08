@@ -18,7 +18,9 @@ import {
 } from "@/lib/mail/labels";
 import { loadTemplates, previewHtml, toScorable, unfilledPlaceholders } from "@/lib/mail/reply-templates";
 import { AUTO_DRAFT_PERCENT, suggestTemplates } from "@/lib/mail/suggest";
+import { OrderAttachment } from "../../email/order-attachment";
 import {
+  attachDraftOrder,
   createDraft,
   discardDraft,
   fillDraftBlanks,
@@ -28,6 +30,7 @@ import {
   sendDraft,
   sendPreparedDraft,
   setCategories,
+  setDraftAttachment,
   setMessageStatus,
   setSenderType,
 } from "../actions";
@@ -280,10 +283,18 @@ export default async function MessagePage(props: PageProps<"/inbox/[id]">) {
                   Από το πρότυπο «{draftTemplate.name}». Ελέγξτε το κείμενο και πατήστε αποστολή.
                 </p>
               )}
-              {draftTemplate?.needsAttachment && (
+              <OrderAttachment
+                attachOrderId={openDraft.attachOrderId}
+                sentName={null}
+                buyerId={message.buyerId}
+                editable
+                remove={setDraftAttachment.bind(null, openDraft.id, null)}
+                attach={attachDraftOrder.bind(null, openDraft.id)}
+              />
+              {draftTemplate?.needsAttachment && !openDraft.attachOrderId && (
                 <p className="rounded border border-amber-200 bg-amber-50 p-2 text-sm text-amber-900">
-                  Το κείμενο αναφέρει συνημμένο (προσφορά, παραγγελία ή τιμολόγιο). Το CRM δεν στέλνει ακόμα συνημμένα: στείλτε το
-                  αρχείο από το email σας ή αλλάξτε τη φράση.
+                  Το κείμενο αναφέρει συνημμένο. Επισυνάψτε το PDF της προσφοράς/παραγγελίας παραπάνω· ένα τιμολόγιο δεν
+                  επισυνάπτεται από το CRM: στείλτε το από το email σας ή αλλάξτε τη φράση.
                 </p>
               )}
               {draftMissing.length > 0 &&
@@ -377,6 +388,7 @@ export default async function MessagePage(props: PageProps<"/inbox/[id]">) {
                 <details key={d.id} className="text-sm">
                   <summary className="cursor-pointer">
                     <Badge tone="green">Στάλθηκε</Badge> {formatDateTime(d.sentAt)} από {d.sentBy} · {d.subject}
+                    {d.attachmentName && <span className="text-stone-500"> · 📎 {d.attachmentName}</span>}
                   </summary>
                   <pre className="mt-2 whitespace-pre-wrap rounded bg-stone-50 p-3 font-sans text-sm">{d.body}</pre>
                 </details>

@@ -22,6 +22,7 @@ import { requireUser } from "@/lib/dal";
 import { formatWeekdayShort, isPeriod } from "@/lib/dates";
 import { db } from "@/lib/db";
 import { getStudentMonth } from "@/lib/student-calendar";
+import { EmailHistory } from "../../email/email-history";
 import { bookMakeup, clearAbsence, recordAbsence } from "../../lessons/actions";
 import { AbsenceTools } from "./absence-tools";
 import { formatDate, formatMoney, formatPeriod, fullName, todayInput } from "@/lib/format";
@@ -154,6 +155,11 @@ export default async function StudentPage(props: PageProps<"/students/[id]">) {
         back={{ href: "/students", label: "Μαθητές" }}
         actions={
           <>
+            {student.email && (
+              <LinkButton href={`/email/new?student=${id}`} secondary>
+                ✉ Email
+              </LinkButton>
+            )}
             <LinkButton href={`/students/${id}/edit`} secondary>
               Επεξεργασία
             </LinkButton>
@@ -298,6 +304,8 @@ export default async function StudentPage(props: PageProps<"/students/[id]">) {
           </ActionForm>
         </Card>
       </div>
+
+      <EmailHistory kind="student" id={id} email={student.email} />
 
       <Card title="Ημερολόγιο, παρουσίες & αναπληρώσεις">
         <div className="grid gap-6 lg:grid-cols-[minmax(0,24rem)_1fr]">

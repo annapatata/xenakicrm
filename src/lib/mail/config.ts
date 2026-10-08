@@ -12,6 +12,8 @@ export type MailConfig = {
   syncDays: number;
   syncMax: number;
   sendEnabled: boolean;
+  // Most emails the mailbox may send in 24 hours (mailing lists stop there; replies are counted too)
+  dailyLimit: number;
 };
 
 const int = (v: string | undefined, fallback: number) => {
@@ -34,5 +36,6 @@ export function getMailConfig(): MailConfig | null {
     syncDays: int(process.env.MAIL_SYNC_DAYS, 14),
     syncMax: int(process.env.MAIL_SYNC_MAX, 200),
     sendEnabled: process.env.MAIL_SEND_ENABLED !== "false",
+    dailyLimit: int(process.env.MAIL_DAILY_LIMIT, 100),
   };
 }

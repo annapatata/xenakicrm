@@ -6,7 +6,7 @@
 //   npx tsx prisma/import-email-templates.ts --out=DIR  also writes each email (html + images) to DIR to look at
 //
 // Re-run it after changing an email in Outlook. Keywords, names and settings edited in the CRM
-// are kept; only html, text and images are replaced.
+// are kept; only html, text and images are replaced (so edits made in the CRM's email editor are lost).
 import "dotenv/config";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
@@ -163,6 +163,8 @@ async function main() {
         writeFileSync(path.join(outDir, `${source.key}.html`), preview);
         writeFileSync(path.join(outDir, `${source.key}.txt`), htmlToText(html));
       }
+      const crmEdits = await db.replyTemplateVersion.count({ where: { templateKey: source.key } });
+      if (crmEdits) console.log(`  ⚠ ${source.key}: έχει αλλαγές από το CRM (${crmEdits} εκδόσεις)· το --apply τις αντικαθιστά`);
       if (!apply) continue;
       await db.$transaction([
         db.replyTemplate.update({ where: { key: source.key }, data: { html, body: htmlToText(html) } }),

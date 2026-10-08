@@ -163,12 +163,14 @@ model Student {
   createdAt        DateTime         @default(now())
   updatedAt        DateTime         @updatedAt
 
-  enrollments    Enrollment[]
-  balanceEntries BalanceEntry[]
-  attendances    LessonAttendee[]
-  trialLessons   TrialLesson[]
-  convertedFrom  Lead[]
-  messages       Message[]
+  enrollments        Enrollment[]
+  balanceEntries     BalanceEntry[]
+  attendances        LessonAttendee[]
+  trialLessons       TrialLesson[]
+  convertedFrom      Lead[]
+  messages           Message[]
+  outgoingEmails     OutgoingEmail[]
+  campaignRecipients CampaignRecipient[]
 
   @@index([email])
   @@index([status])
@@ -274,18 +276,18 @@ enum TrialOutcome {
 }
 
 model TrialLesson {
-  id        String       @id @default(cuid())
+  id        String        @id @default(cuid())
   studentId String?
-  student   Student?     @relation(fields: [studentId], references: [id])
+  student   Student?      @relation(fields: [studentId], references: [id])
   leadId    String?
   lead      Lead?         @relation(fields: [leadId], references: [id])
   // Null for trials imported from the Excel (last season's classes are not in the schedule)
   sessionId String?
   session   ClassSession? @relation(fields: [sessionId], references: [id])
   date      DateTime      @db.Date
-  outcome   TrialOutcome @default(PENDING)
+  outcome   TrialOutcome  @default(PENDING)
   notes     String?
-  createdAt DateTime     @default(now())
+  createdAt DateTime      @default(now())
 }
 
 enum LedgerType {
@@ -327,50 +329,52 @@ enum SaleType {
 // A shop, gallery, hotel, business or private customer. Most come from the studio's B2B
 // catalog mailing list; "customer" vs "prospect" is derived from whether they have orders.
 model Buyer {
-  id             String    @id @default(cuid())
+  id                 String              @id @default(cuid())
   // Display name as used by the studio (LOGO/ONOMA in the Excel)
-  name           String
+  name               String
   // Normalised Excel name, used to re-run the import safely
-  legacyKey      String?   @unique
-  companyName    String?
-  contactPerson  String?
-  saleType       SaleType?
+  legacyKey          String?             @unique
+  companyName        String?
+  contactPerson      String?
+  saleType           SaleType?
   // e.g. "ΚΑΤΑΣΤΗΜΑ GALLERY", "ΞΕΝΟΔΟΧΕΙΟ", "ΑΡΧΙΤΕΚΤΟΝΙΚΗ ΔΙΑΚΟΣΜΗΣΗ"
-  businessType   String?
+  businessType       String?
   // e.g. "ΠΡΟΪΟΝΤΑ STUDIO", "ΤΟΥΡΙΣΜΟΣ", "ΓΑΜΟΣ ΒΑΠΤΙΣΗ"
-  category       String?
+  category           String?
   // Why they buy: "ΕΚΘΕΣΗ ΠΩΛΗΣΗ", "ΕΤΑΙΡΙΚΟ ΔΩΡΟ", "ΠΑΡΑΚΑΤΑΘΗΚΗ"...
-  purpose        String?
-  occupation     String?
-  source         String?
-  email          String?
-  email2         String?
-  phone          String?
-  phone2         String?
-  address        String?
-  city           String?
-  zipCode        String?
-  country        String?
-  vatNumber      String?
-  taxOffice      String?
+  purpose            String?
+  occupation         String?
+  source             String?
+  email              String?
+  email2             String?
+  phone              String?
+  phone2             String?
+  address            String?
+  city               String?
+  zipCode            String?
+  country            String?
+  vatNumber          String?
+  taxOffice          String?
   // 0.24 for Greek customers, 0 for exports / intra-EU with VAT number
-  vatRate        Decimal   @default(0.24) @db.Decimal(4, 2)
-  shippingInfo   String?
-  notes          String?
-  createdAt      DateTime  @default(now())
-  updatedAt      DateTime  @updatedAt
-  orders         Order[]
-  convertedFrom  Lead[]
-  messages       Message[]
+  vatRate            Decimal             @default(0.24) @db.Decimal(4, 2)
+  shippingInfo       String?
+  notes              String?
+  createdAt          DateTime            @default(now())
+  updatedAt          DateTime            @updatedAt
+  orders             Order[]
+  convertedFrom      Lead[]
+  messages           Message[]
+  outgoingEmails     OutgoingEmail[]
+  campaignRecipients CampaignRecipient[]
 
   @@index([email])
   @@index([name])
 }
 
 model Product {
-  id             String      @id @default(cuid())
+  id             String          @id @default(cuid())
   // Product code used by the studio, e.g. "Achinos_L"
-  sku            String?     @unique
+  sku            String?         @unique
   name           String
   description    String?
   // e.g. "DESIGN - ΧΡΗΣΗ", "ΦΩΤΙΣΜΟΣ", "XMAS"
@@ -379,11 +383,11 @@ model Product {
   type           String?
   series         String?
   // Prices exclude VAT
-  retailPrice    Decimal     @db.Decimal(10, 2)
-  wholesalePrice Decimal?    @db.Decimal(10, 2)
-  heightCm       Decimal?    @db.Decimal(6, 1)
-  widthCm        Decimal?    @db.Decimal(6, 1)
-  depthCm        Decimal?    @db.Decimal(6, 1)
+  retailPrice    Decimal         @db.Decimal(10, 2)
+  wholesalePrice Decimal?        @db.Decimal(10, 2)
+  heightCm       Decimal?        @db.Decimal(6, 1)
+  widthCm        Decimal?        @db.Decimal(6, 1)
+  depthCm        Decimal?        @db.Decimal(6, 1)
   weightGrams    Int?
   finish         String?
   color          String?
@@ -397,9 +401,9 @@ model Product {
   story          String?
   imageUrl       String?
   websiteUrl     String?
-  active         Boolean     @default(true)
-  createdAt      DateTime    @default(now())
-  updatedAt      DateTime    @updatedAt
+  active         Boolean         @default(true)
+  createdAt      DateTime        @default(now())
+  updatedAt      DateTime        @updatedAt
   orderItems     OrderItem[]
   stock          ProductStock[]
   stockMovements StockMovement[]
@@ -492,35 +496,41 @@ enum OrderStatus {
 }
 
 model Order {
-  id             String         @id @default(cuid())
+  id                       String          @id @default(cuid())
   // Studio's order number (ΑΑ), e.g. "252834"
-  number         String?        @unique
-  buyerId        String
-  buyer          Buyer          @relation(fields: [buyerId], references: [id])
-  orderDate      DateTime       @default(now())
-  status         OrderStatus    @default(QUOTE)
-  saleType       SaleType       @default(WHOLESALE)
+  number                   String?         @unique
+  buyerId                  String
+  buyer                    Buyer           @relation(fields: [buyerId], references: [id])
+  orderDate                DateTime        @default(now())
+  status                   OrderStatus     @default(QUOTE)
+  saleType                 SaleType        @default(WHOLESALE)
   // Sum of the lines, VAT excluded
-  netTotal       Decimal        @db.Decimal(10, 2)
-  vatRate        Decimal        @default(0.24) @db.Decimal(4, 2)
-  vatAmount      Decimal        @db.Decimal(10, 2)
+  netTotal                 Decimal         @db.Decimal(10, 2)
+  vatRate                  Decimal         @default(0.24) @db.Decimal(4, 2)
+  vatAmount                Decimal         @db.Decimal(10, 2)
   // netTotal + vatAmount
-  total          Decimal        @db.Decimal(10, 2)
+  total                    Decimal         @db.Decimal(10, 2)
   // Deposit asked before production starts (40% by default)
-  depositAmount  Decimal?       @db.Decimal(10, 2)
-  productionDays Int?
-  deliveryDate   DateTime?      @db.Date
+  depositAmount            Decimal?        @db.Decimal(10, 2)
+  productionDays           Int?
+  deliveryDate             DateTime?       @db.Date
   // e.g. "6-12 εργάσιμες από την κατάθεση της προκαταβολής"
-  deliveryTerms  String?
-  invoiceNumber  String?
-  invoiceDate    DateTime?
-  myDataMark     String?
-  notes          String?
-  items          OrderItem[]
-  payments       OrderPayment[]
-  todoNotes      OrderNote[]
-  createdAt      DateTime       @default(now())
-  updatedAt      DateTime       @updatedAt
+  deliveryTerms            String?
+  invoiceNumber            String?
+  invoiceDate              DateTime?
+  myDataMark               String?
+  // Internal (never shown to the customer)
+  notes                    String?
+  // Printed in the «Σημειώσεις» box of the offer/order PDF
+  customerNotes            String?
+  items                    OrderItem[]
+  payments                 OrderPayment[]
+  // Emails that carry this order's PDF
+  replyDraftAttachments    ReplyDraft[]    @relation("ReplyDraftAttachment")
+  outgoingEmailAttachments OutgoingEmail[] @relation("OutgoingEmailAttachment")
+  todoNotes                OrderNote[]
+  createdAt                DateTime        @default(now())
+  updatedAt                DateTime        @updatedAt
 
   @@index([buyerId, orderDate])
   @@index([status])
@@ -610,22 +620,24 @@ enum LeadStatus {
 }
 
 model Lead {
-  id           String        @id @default(cuid())
-  name         String?
-  email        String?
-  phone        String?
-  channel      Channel
-  type         LeadType
-  status       LeadStatus    @default(NEW)
-  notes        String?
-  studentId    String?
-  student      Student?      @relation(fields: [studentId], references: [id])
-  buyerId      String?
-  buyer        Buyer?        @relation(fields: [buyerId], references: [id])
-  trialLessons TrialLesson[]
-  messages     Message[]
-  createdAt    DateTime      @default(now())
-  updatedAt    DateTime      @updatedAt
+  id                 String              @id @default(cuid())
+  name               String?
+  email              String?
+  phone              String?
+  channel            Channel
+  type               LeadType
+  status             LeadStatus          @default(NEW)
+  notes              String?
+  studentId          String?
+  student            Student?            @relation(fields: [studentId], references: [id])
+  buyerId            String?
+  buyer              Buyer?              @relation(fields: [buyerId], references: [id])
+  trialLessons       TrialLesson[]
+  messages           Message[]
+  outgoingEmails     OutgoingEmail[]
+  campaignRecipients CampaignRecipient[]
+  createdAt          DateTime            @default(now())
+  updatedAt          DateTime            @updatedAt
 
   @@index([email])
 }
@@ -718,26 +730,138 @@ enum DraftStatus {
 }
 
 model ReplyDraft {
-  id            String      @id @default(cuid())
-  messageId     String
-  message       Message     @relation(fields: [messageId], references: [id], onDelete: Cascade)
-  toEmail       String
-  subject       String
-  body          String
+  id             String      @id @default(cuid())
+  messageId      String
+  message        Message     @relation(fields: [messageId], references: [id], onDelete: Cascade)
+  toEmail        String
+  subject        String
+  body           String
   // The template's designed email, filled in; sent as is (the text editor is only for hand-written replies)
-  html          String?
+  html           String?
   // Which template produced it (null = written by hand)
-  template      String?
-  status        DraftStatus @default(DRAFT)
-  sentAt        DateTime?
-  sentBy        String?
+  template       String?
+  // The order's offer/order sheet (PDF) is attached when sent; the file is made at sending time
+  attachOrderId  String?
+  attachOrder    Order?      @relation("ReplyDraftAttachment", fields: [attachOrderId], references: [id], onDelete: SetNull)
+  // File name of the PDF that was attached (kept after sending)
+  attachmentName String?
+  status         DraftStatus @default(DRAFT)
+  sentAt         DateTime?
+  sentBy         String?
   // Message-ID of the sent email
-  sentMessageId String?
-  error         String?
-  createdAt     DateTime    @default(now())
-  updatedAt     DateTime    @updatedAt
+  sentMessageId  String?
+  error          String?
+  createdAt      DateTime    @default(now())
+  updatedAt      DateTime    @updatedAt
 
   @@index([messageId])
+}
+
+// An email the studio starts itself (not a reply to an incoming message), written to a
+// student or buyer from their page. Same draft -> sent flow as ReplyDraft.
+model OutgoingEmail {
+  id             String      @id @default(cuid())
+  studentId      String?
+  student        Student?    @relation(fields: [studentId], references: [id], onDelete: Cascade)
+  buyerId        String?
+  buyer          Buyer?      @relation(fields: [buyerId], references: [id], onDelete: Cascade)
+  // A contact from the old mailing list (no student or buyer page yet)
+  leadId         String?
+  lead           Lead?       @relation(fields: [leadId], references: [id], onDelete: Cascade)
+  toEmail        String
+  subject        String
+  body           String
+  // The template's designed email, filled in; sent as is
+  html           String?
+  // Which template produced it (null = written by hand)
+  template       String?
+  // The order's offer/order sheet (PDF) is attached when sent; the file is made at sending time
+  attachOrderId  String?
+  attachOrder    Order?      @relation("OutgoingEmailAttachment", fields: [attachOrderId], references: [id], onDelete: SetNull)
+  // File name of the PDF that was attached (kept after sending)
+  attachmentName String?
+  status         DraftStatus @default(DRAFT)
+  sentAt         DateTime?
+  sentBy         String?
+  // Message-ID of the sent email, so replies to it are recognised as studio mail
+  sentMessageId  String?
+  error          String?
+  // Set when it was sent as part of a mailing list
+  campaignId     String?
+  campaign       Campaign?   @relation(fields: [campaignId], references: [id], onDelete: SetNull)
+  createdAt      DateTime    @default(now())
+  updatedAt      DateTime    @updatedAt
+
+  @@index([studentId])
+  @@index([buyerId])
+  @@index([leadId])
+  @@index([sentMessageId])
+  @@index([status, sentAt])
+}
+
+// One email (usually a template: bazaar, masterclass...) sent to many students and buyers,
+// a few dozen a day to stay under the mailbox's daily sending limit.
+model Campaign {
+  id         String              @id @default(cuid())
+  name       String
+  // The template it was made from (null = written by hand)
+  template   String?
+  subject    String
+  // Plain text part. {{χαιρετισμός}} is filled for each recipient when sent.
+  body       String
+  // The template's designed email, sent as is
+  html       String?
+  createdBy  String
+  createdAt  DateTime            @default(now())
+  updatedAt  DateTime            @updatedAt
+  recipients CampaignRecipient[]
+  emails     OutgoingEmail[]
+}
+
+enum CampaignRecipientStatus {
+  PENDING
+  // Being sent right now (or the send was interrupted: then it is unknown whether it went out)
+  SENDING
+  SENT
+  FAILED
+  // Not sent: the address asked not to receive these emails
+  SKIPPED
+}
+
+model CampaignRecipient {
+  id           String                  @id @default(cuid())
+  campaignId   String
+  campaign     Campaign                @relation(fields: [campaignId], references: [id], onDelete: Cascade)
+  studentId    String?
+  student      Student?                @relation(fields: [studentId], references: [id], onDelete: Cascade)
+  buyerId      String?
+  buyer        Buyer?                  @relation(fields: [buyerId], references: [id], onDelete: Cascade)
+  leadId       String?
+  lead         Lead?                   @relation(fields: [leadId], references: [id], onDelete: Cascade)
+  email        String
+  // Shown in the list
+  name         String
+  // First name used in the greeting (null = "Καλησπέρα σας,")
+  greetingName String?
+  status       CampaignRecipientStatus @default(PENDING)
+  error        String?
+  sentAt       DateTime?
+  createdAt    DateTime                @default(now())
+  updatedAt    DateTime                @updatedAt
+
+  // Each address gets the email once, even if it belongs to both a student and a buyer
+  @@unique([campaignId, email])
+  @@index([campaignId, status])
+  @@index([studentId])
+  @@index([buyerId])
+  @@index([leadId])
+}
+
+// Addresses that asked not to receive mailing-list emails (replies and personal emails still go)
+model EmailOptOut {
+  email     String   @id
+  createdBy String
+  createdAt DateTime @default(now())
 }
 
 enum TemplateGroup {
@@ -752,7 +876,7 @@ enum TemplateGroup {
 // The studio's standard emails. Incoming mail is scored against each template's keywords
 // and the best 1-3 are suggested as replies (the best one is drafted automatically).
 model ReplyTemplate {
-  key             String        @id
+  key             String                 @id
   name            String
   group           TemplateGroup
   subject         String
@@ -763,20 +887,36 @@ model ReplyTemplate {
   // images are referenced as cid:... and stored in TemplateImage
   html            String?
   images          TemplateImage[]
+  versions        ReplyTemplateVersion[]
   // [{ "term": "καλουπ", "weight": 4 }]: terms are word beginnings, matched without accents
   keywords        Json
   // Sender types it suits best (empty = anyone); others still match, with a lower score
   audience        SenderType[]
   // The email mentions an attachment (offer, invoice PDF) that has to be added by hand
-  needsAttachment Boolean       @default(false)
+  needsAttachment Boolean                @default(false)
   // Drafted automatically when it is the best match; otherwise only suggested
-  autoDraft       Boolean       @default(true)
-  active          Boolean       @default(true)
-  sortOrder       Int           @default(0)
-  updatedAt       DateTime      @updatedAt
+  autoDraft       Boolean                @default(true)
+  active          Boolean                @default(true)
+  sortOrder       Int                    @default(0)
+  updatedAt       DateTime               @updatedAt
 }
 
 // Logo, header photos etc. of a template's html, sent as inline attachments (cid)
+// The template as it was before each edit in the CRM, so a change can be undone
+model ReplyTemplateVersion {
+  id          String        @id @default(cuid())
+  templateKey String
+  template    ReplyTemplate @relation(fields: [templateKey], references: [key], onDelete: Cascade)
+  subject     String
+  body        String
+  html        String?
+  // Who made the edit that replaced this version
+  replacedBy  String
+  createdAt   DateTime      @default(now())
+
+  @@index([templateKey, createdAt])
+}
+
 model TemplateImage {
   id          String        @id @default(cuid())
   templateKey String

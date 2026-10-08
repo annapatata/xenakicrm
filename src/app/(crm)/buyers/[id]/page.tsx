@@ -18,6 +18,7 @@ import { requireUser } from "@/lib/dal";
 import { db } from "@/lib/db";
 import { formatDate, formatMoney } from "@/lib/format";
 import { SALE_TYPE_LABELS } from "@/lib/orders";
+import { EmailHistory } from "../../email/email-history";
 import { OrderStatusBadge } from "../../orders/status";
 import { deleteBuyer } from "../actions";
 
@@ -74,6 +75,11 @@ export default async function BuyerPage(props: PageProps<"/buyers/[id]">) {
         actions={
           <>
             <LinkButton href={`/orders/new?buyerId=${id}`}>+ Νέα παραγγελία</LinkButton>
+            {(buyer.email || buyer.email2) && (
+              <LinkButton href={`/email/new?buyer=${id}`} secondary>
+                ✉ Email
+              </LinkButton>
+            )}
             <LinkButton href={`/buyers/${id}/edit`} secondary>
               Επεξεργασία
             </LinkButton>
@@ -144,6 +150,8 @@ export default async function BuyerPage(props: PageProps<"/buyers/[id]">) {
           ))}
         </Table>
       </Card>
+
+      <EmailHistory kind="buyer" id={id} email={buyer.email ?? buyer.email2} />
     </div>
   );
 }

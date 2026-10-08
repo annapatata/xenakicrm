@@ -19,6 +19,7 @@ import {
 } from "@/lib/mail/reply-templates";
 import { referencedCids } from "@/lib/mail/html";
 import { refetchText, sendEmail, syncMailbox } from "@/lib/mail/sync";
+import { orderPdfAttachment } from "@/lib/pdf/order-pdf";
 
 function toState(err: unknown): FormState {
   if (err instanceof UserError) return { error: err.message };
@@ -132,6 +133,7 @@ async function deliver(draftId: string, userName: string): Promise<FormState> {
             referencedCids(draft.html!).has(i.cid),
           )
         : [];
+    const attachment = draft.attachOrderId ? await orderPdfAttachment(draft.attachOrderId) : null;
     // A real Message-ID looks like <...@...>; the mailbox:uid fallback is not one
     const original = draft.message.externalId.startsWith("<") ? draft.message.externalId : null;
     const sentMessageId = await sendEmail({
@@ -140,13 +142,21 @@ async function deliver(draftId: string, userName: string): Promise<FormState> {
       text: draft.body,
       html: draft.html,
       inlineImages: images,
+      attachments: attachment ? [attachment] : [],
       inReplyTo: original,
       references: [draft.message.references, original].filter(Boolean).join(" ") || null,
     });
     await db.$transaction([
       db.replyDraft.update({
         where: { id: draftId },
-        data: { status: "SENT", sentAt: new Date(), sentBy: userName, sentMessageId, error: null },
+        data: {
+          status: "SENT",
+          sentAt: new Date(),
+          sentBy: userName,
+          sentMessageId,
+          error: null,
+          attachmentName: attachment?.fileName ?? null,
+        },
       }),
       db.message.update({ where: { id: draft.messageId }, data: { status: "REPLIED" } }),
       // Replying to an interested student counts as getting back to them
@@ -185,7 +195,7 @@ export async function createDraft(messageId: string, templateKey: string | null,
   const picked = templateKey ?? formData?.get("template");
   const key = typeof picked === "string" && picked ? picked : null;
 
-  let reply: { subject: string; body: string; html?: string | null };
+  let reply: { subject: string; body: string; html?: string | null; attachOrderId?: string | null };
   if (key) {
     const template = (await loadTemplates(db)).find((t) => t.key === key);
     if (!template) throw new Error(`Unknown template ${key}`);
@@ -200,7 +210,15 @@ export async function createDraft(messageId: string, templateKey: string | null,
   await db.$transaction([
     db.replyDraft.updateMany({ where: { messageId, status: "DRAFT" }, data: { status: "DISCARDED" } }),
     db.replyDraft.create({
-      data: { messageId, toEmail: message.fromEmail, subject: reply.subject, body: reply.body, html: reply.html ?? null, template: key },
+      data: {
+        messageId,
+        toEmail: message.fromEmail,
+        subject: reply.subject,
+        body: reply.body,
+        html: reply.html ?? null,
+        template: key,
+        attachOrderId: reply.attachOrderId ?? null,
+      },
     }),
     ...(message.status === "NEW" ? [db.message.update({ where: { id: messageId }, data: { status: "DRAFTED" } })] : []),
   ]);
@@ -335,4 +353,22 @@ export async function setMessageStatus(messageId: string, status: "NEW" | "IGNOR
   await requireUser();
   await db.message.update({ where: { id: messageId }, data: { status } });
   refresh(messageId);
+}
+
+// Attaches an order's PDF to the reply (one of the sender's orders), or removes it (null)
+export async function setDraftAttachment(draftId: string, orderId: string | null) {
+  await requireUser();
+  const draft = await db.replyDraft.findUniqueOrThrow({ where: { id: draftId }, include: { message: true } });
+  if (draft.status !== "DRAFT") return;
+  if (orderId) {
+    const order = await db.order.findUniqueOrThrow({ where: { id: orderId } });
+    if (!draft.message.buyerId || order.buyerId !== draft.message.buyerId) throw new Error("Order of another buyer");
+  }
+  await db.replyDraft.update({ where: { id: draftId }, data: { attachOrderId: orderId } });
+  refresh(draft.messageId);
+}
+
+export async function attachDraftOrder(draftId: string, formData: FormData) {
+  const orderId = formData.get("order");
+  if (typeof orderId === "string" && orderId) await setDraftAttachment(draftId, orderId);
 }

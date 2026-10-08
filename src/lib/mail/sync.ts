@@ -18,8 +18,28 @@ function requireConfig(): MailConfig {
   return config;
 }
 
+// A send that failed because of this one address (unknown mailbox, bad domain...): a mailing
+// list marks it failed and goes on. Anything else (login, connection, quota) stops the sending.
+export class SendError extends UserError {
+  constructor(
+    message: string,
+    readonly recipientRejected: boolean,
+  ) {
+    super(message);
+  }
+}
+
+function isRecipientRejection(err: unknown): boolean {
+  const e = err as { code?: string; response?: string };
+  // EENVELOPE: the server refused the recipient; 5.1.x: bad address or mailbox
+  return e.code === "EENVELOPE" || /\b5\.1\.\d\b/.test(e.response ?? "");
+}
+
 function explain(err: unknown): string {
-  const e = err as { authenticationFailed?: boolean; responseText?: string; code?: string; message?: string };
+  const e = err as { authenticationFailed?: boolean; responseText?: string; response?: string; code?: string; message?: string };
+  if (/\b5\.4\.5\b|quota|sending limit|limit exceeded/i.test(`${e.response} ${e.message}`)) {
+    return "Ο server email σταμάτησε την αποστολή: έφτασε το όριο αποστολών της ημέρας. Συνεχίστε αύριο.";
+  }
   if (e.authenticationFailed || /auth|credentials|invalid login|535/i.test(`${e.responseText} ${e.message}`)) {
     const user = process.env.MAIL_USER?.trim() || "?";
     const gmail = /gmail\.com$/i.test(user) ? " (για Gmail χρειάζεται App password)" : "";
@@ -139,8 +159,12 @@ export async function sendEmail(opts: {
   // The designed email; images in it are cid: references to `inlineImages`
   html?: string | null;
   inlineImages?: { cid: string; fileName: string; contentType: string; data: Uint8Array }[];
+  // Regular attachments (the order's PDF)
+  attachments?: { fileName: string; contentType: string; data: Uint8Array }[];
   inReplyTo: string | null;
   references: string | null;
+  // Mailing-list email: adds the List-Unsubscribe header (a reply to the studio asking to be removed)
+  unsubscribe?: boolean;
 }): Promise<string> {
   const config = requireConfig();
   if (!config.sendEnabled) throw new UserError("Η αποστολή είναι απενεργοποιημένη (MAIL_SEND_ENABLED=false).");
@@ -157,19 +181,29 @@ export async function sendEmail(opts: {
       subject: opts.subject,
       text: opts.text,
       html: opts.html ?? undefined,
-      attachments: opts.inlineImages?.map((i) => ({
-        cid: i.cid,
-        filename: i.fileName,
-        contentType: i.contentType,
-        content: Buffer.from(i.data),
-        contentDisposition: "inline" as const,
-      })),
+      attachments: [
+        ...(opts.inlineImages ?? []).map((i) => ({
+          cid: i.cid,
+          filename: i.fileName,
+          contentType: i.contentType,
+          content: Buffer.from(i.data),
+          contentDisposition: "inline" as const,
+        })),
+        ...(opts.attachments ?? []).map((a) => ({
+          filename: a.fileName,
+          contentType: a.contentType,
+          content: Buffer.from(a.data),
+        })),
+      ],
       // Keeps the reply in the customer's conversation thread
       inReplyTo: opts.inReplyTo ?? undefined,
       references: opts.references ?? undefined,
+      list: opts.unsubscribe
+        ? { unsubscribe: { url: `mailto:${config.user}?subject=unsubscribe`, comment: "Unsubscribe" } }
+        : undefined,
     });
     return info.messageId;
   } catch (err) {
-    throw new UserError(explain(err));
+    throw new SendError(explain(err), isRecipientRejection(err));
   }
 }
