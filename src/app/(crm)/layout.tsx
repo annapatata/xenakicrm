@@ -22,7 +22,10 @@ export default async function CrmLayout({ children }: LayoutProps<"/">) {
             <p className="font-semibold">Xenaki Studio</p>
             <p className="text-xs text-stone-500">CRM</p>
           </div>
-          <NavLinks badges={{ "/inbox": waiting, "/todo": openTasks, "/students": notContacted }} />
+          <NavLinks
+            badges={{ "/inbox": waiting, "/todo": openTasks, "/students": notContacted }}
+            admin={user.role === "ADMIN"}
+          />
         </div>
         <div className="border-t border-stone-200 px-3 pt-4 text-sm">
           <p className="font-medium">{user.name}</p>

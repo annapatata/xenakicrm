@@ -20,6 +20,7 @@ import {
 import { requireUser } from "@/lib/dal";
 import { db } from "@/lib/db";
 import { formatDate, formatDateTime, formatMoney } from "@/lib/format";
+import { productionDims } from "@/lib/production-size";
 import { getColorSuggestions } from "@/lib/products";
 import { MOVEMENT_LABELS, STAGES, STAGE_LABELS } from "@/lib/stock-labels";
 import { OrderStatusBadge } from "../../orders/status";
@@ -53,6 +54,12 @@ export default async function ProductPage(props: PageProps<"/products/[id]">) {
   const byStage = (stage: string) =>
     product.stock.filter((s) => s.stage === stage).reduce((sum, s) => sum + s.quantity, 0);
   const dims = [product.heightCm, product.widthCm, product.depthCm].map(cm);
+  const making = productionDims(product);
+  const makingText = making.some(Boolean)
+    ? `${making.map((d) => (d ? d.value.toString() : "—")).join(" × ")} cm${
+        making.some((d) => d?.computed) ? " (αυτόματα)" : ""
+      }`
+    : null;
   const slot = (stage: string | null, color: string | null) =>
     stage ? `${STAGE_LABELS[stage as keyof typeof STAGE_LABELS]}${color ? ` ${color}` : ""}` : "";
 
@@ -100,6 +107,8 @@ export default async function ProductPage(props: PageProps<"/products/[id]">) {
                 ["Λιανική", formatMoney(product.retailPrice)],
                 ["Χονδρική", product.wholesalePrice === null ? null : formatMoney(product.wholesalePrice)],
                 ["Διαστάσεις (Υ×Μ×Π)", dims.some(Boolean) ? `${dims.map((d) => d ?? "—").join(" × ")} cm` : null],
+                ["Κατασκευαστικές (Υ×Μ×Π)", makingText],
+                ["Λεπτομέρειες κατασκευής", product.productionNotes],
                 ["Βάρος", product.weightGrams ? `${product.weightGrams} γρ.` : null],
                 ["Γυάλωση", product.finish],
                 ["Χρώμα", product.color],

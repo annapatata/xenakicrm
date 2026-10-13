@@ -2,6 +2,7 @@ import { ActionForm } from "@/components/action-form";
 import { Checkbox, Field, TextArea } from "@/components/ui";
 import type { Product } from "@/generated/prisma/client";
 import type { FormState } from "@/lib/forms";
+import { productionDims } from "@/lib/production-size";
 
 const num = (v: { toString(): string } | null | undefined) => (v === null || v === undefined ? "" : v.toString());
 
@@ -16,6 +17,10 @@ export function ProductForm({
   categories: string[];
   submitLabel: string;
 }) {
+  // Placeholders show what an empty production field falls back to
+  const auto = product ? productionDims({ ...product, productionHeightCm: null, productionWidthCm: null, productionDepthCm: null }) : [];
+  const autoHint = (i: number) => (auto[i] ? `αυτόματα ${auto[i].value}` : undefined);
+
   return (
     <ActionForm action={action} submitLabel={submitLabel} className="max-w-3xl space-y-6">
       <fieldset className="grid gap-4 sm:grid-cols-2">
@@ -64,6 +69,18 @@ export function ProductForm({
         <Field label="Πηλός" name="clay" defaultValue={product?.clay ?? ""} />
         <Field label="Ψήσιμο (°C)" name="firingTemp" inputMode="numeric" defaultValue={num(product?.firingTemp)} />
         <Field label="Συσκευασία" name="packaging" defaultValue={product?.packaging ?? ""} className="sm:col-span-3" />
+      </fieldset>
+
+      <fieldset className="grid gap-4 rounded-lg border border-stone-200 p-4 sm:grid-cols-3">
+        <legend className="px-1 text-sm font-semibold">Κατασκευαστικές διαστάσεις</legend>
+        <p className="text-xs text-stone-500 sm:col-span-3">
+          Το μέγεθος στο οποίο φτιάχνεται το κομμάτι πριν μαζέψει στο στέγνωμα και το ψήσιμο. Αν μείνουν κενά,
+          υπολογίζονται από τις τελικές διαστάσεις: +10%, τροχός +12%, καλούπι χυτός +15%.
+        </p>
+        <Field label="Ύψος (cm)" name="productionHeightCm" inputMode="decimal" defaultValue={num(product?.productionHeightCm)} placeholder={autoHint(0)} />
+        <Field label="Μήκος (cm)" name="productionWidthCm" inputMode="decimal" defaultValue={num(product?.productionWidthCm)} placeholder={autoHint(1)} />
+        <Field label="Πλάτος (cm)" name="productionDepthCm" inputMode="decimal" defaultValue={num(product?.productionDepthCm)} placeholder={autoHint(2)} />
+        <TextArea label="Λεπτομέρειες κατασκευής" name="productionNotes" defaultValue={product?.productionNotes ?? ""} className="sm:col-span-3" />
       </fieldset>
 
       <fieldset className="grid gap-4 sm:grid-cols-2">

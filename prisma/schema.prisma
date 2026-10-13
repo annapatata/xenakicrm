@@ -372,42 +372,48 @@ model Buyer {
 }
 
 model Product {
-  id             String          @id @default(cuid())
+  id                 String          @id @default(cuid())
   // Product code used by the studio, e.g. "Achinos_L"
-  sku            String?         @unique
-  name           String
-  description    String?
+  sku                String?         @unique
+  name               String
+  description        String?
   // e.g. "DESIGN - ΧΡΗΣΗ", "ΦΩΤΙΣΜΟΣ", "XMAS"
-  category       String?
+  category           String?
   // e.g. "ΒΑΖΟ", "ΠΙΑΤΑ", "ΟΡΟΦΗΣ"
-  type           String?
-  series         String?
+  type               String?
+  series             String?
   // Prices exclude VAT
-  retailPrice    Decimal         @db.Decimal(10, 2)
-  wholesalePrice Decimal?        @db.Decimal(10, 2)
-  heightCm       Decimal?        @db.Decimal(6, 1)
-  widthCm        Decimal?        @db.Decimal(6, 1)
-  depthCm        Decimal?        @db.Decimal(6, 1)
-  weightGrams    Int?
-  finish         String?
-  color          String?
+  retailPrice        Decimal         @db.Decimal(10, 2)
+  wholesalePrice     Decimal?        @db.Decimal(10, 2)
+  heightCm           Decimal?        @db.Decimal(6, 1)
+  widthCm            Decimal?        @db.Decimal(6, 1)
+  depthCm            Decimal?        @db.Decimal(6, 1)
+  // Κατασκευαστικές διαστάσεις: the wet piece is made bigger because clay shrinks when dried
+  // and fired. Empty = computed from the final size by technique (src/lib/production-size.ts)
+  productionHeightCm Decimal?        @db.Decimal(6, 1)
+  productionWidthCm  Decimal?        @db.Decimal(6, 1)
+  productionDepthCm  Decimal?        @db.Decimal(6, 1)
+  productionNotes    String?
+  weightGrams        Int?
+  finish             String?
+  color              String?
   // e.g. "ΚΑΛΟΥΠΙ ΧΥΤΟΣ", "ΤΡΟΧΟΣ", "ΦΥΛΛΟ"
-  technique      String?
-  clay           String?
-  firingTemp     Int?
+  technique          String?
+  clay               String?
+  firingTemp         Int?
   // Page or section of the printed catalog
-  catalogRef     String?
-  packaging      String?
-  story          String?
-  imageUrl       String?
-  websiteUrl     String?
-  active         Boolean         @default(true)
-  createdAt      DateTime        @default(now())
-  updatedAt      DateTime        @updatedAt
-  orderItems     OrderItem[]
-  stock          ProductStock[]
-  stockMovements StockMovement[]
-  displayItems   DisplayItem[]
+  catalogRef         String?
+  packaging          String?
+  story              String?
+  imageUrl           String?
+  websiteUrl         String?
+  active             Boolean         @default(true)
+  createdAt          DateTime        @default(now())
+  updatedAt          DateTime        @updatedAt
+  orderItems         OrderItem[]
+  stock              ProductStock[]
+  stockMovements     StockMovement[]
+  displayItems       DisplayItem[]
 
   @@index([category])
 }
@@ -588,6 +594,31 @@ model OrderPayment {
   createdAt DateTime      @default(now())
 
   @@index([orderId])
+}
+
+// ---------------------------------------------------------------------------
+// Money: costs and other income (student and order payments are recorded on their own)
+// ---------------------------------------------------------------------------
+
+enum MoneyDirection {
+  INCOME
+  EXPENSE
+}
+
+model MoneyEntry {
+  id          String         @id @default(cuid())
+  direction   MoneyDirection
+  // Always positive; direction says whether it came in or went out
+  amount      Decimal        @db.Decimal(10, 2)
+  date        DateTime       @db.Date
+  // e.g. "Πρώτες ύλες", "Ενοίκιο", "Bazaar"
+  category    String
+  description String?
+  method      PaymentMethod  @default(BANK)
+  createdBy   String?
+  createdAt   DateTime       @default(now())
+
+  @@index([date])
 }
 
 // ---------------------------------------------------------------------------
