@@ -6,9 +6,13 @@ import type { Role } from "@/generated/prisma/enums";
 export const SESSION_COOKIE = "session";
 const SESSION_DAYS = 7;
 
+// Which data the user works on (see src/lib/db.ts); missing in sessions made before spaces = main
+export type Space = "main" | "website";
+
 export type SessionPayload = {
   userId: string;
   role: Role;
+  space?: Space;
   expiresAt: string;
 };
 
@@ -38,9 +42,9 @@ export async function decrypt(token: string | undefined): Promise<SessionPayload
   }
 }
 
-export async function createSession(userId: string, role: Role) {
+export async function createSession(userId: string, role: Role, space: Space) {
   const expires = new Date(Date.now() + SESSION_DAYS * 24 * 60 * 60 * 1000);
-  const token = await encrypt({ userId, role, expiresAt: expires.toISOString() });
+  const token = await encrypt({ userId, role, space, expiresAt: expires.toISOString() });
   const cookieStore = await cookies();
   cookieStore.set(SESSION_COOKIE, token, {
     httpOnly: true,

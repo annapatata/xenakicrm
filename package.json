@@ -5,7 +5,7 @@
   "scripts": {
     "dev": "next dev",
     "build": "next build",
-    "vercel-build": "prisma migrate deploy && next build",
+    "vercel-build": "prisma migrate deploy && DB_SCHEMA=website prisma migrate deploy && next build",
     "start": "next start",
     "lint": "eslint",
     "postinstall": "prisma generate",
@@ -15,7 +15,8 @@
     "db:seed:sample": "tsx prisma/seed-sample.ts",
     "db:import:students": "tsx prisma/import-students.ts",
     "db:import:sales": "tsx prisma/import-sales.ts",
-    "db:import:email-templates": "tsx prisma/import-email-templates.ts"
+    "db:import:email-templates": "tsx prisma/import-email-templates.ts",
+    "db:setup:website": "DB_SCHEMA=website prisma migrate deploy && tsx prisma/setup-website-account.ts"
   },
   "dependencies": {
     "@prisma/adapter-pg": "7.10.0",

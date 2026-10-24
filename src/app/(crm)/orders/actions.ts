@@ -5,7 +5,7 @@ import { redirect } from "next/navigation";
 import * as z from "zod";
 import { Prisma } from "@/generated/prisma/client";
 import { requireAdmin, requireUser } from "@/lib/dal";
-import { db } from "@/lib/db";
+import { currentSchema, db } from "@/lib/db";
 import { parseDateInput } from "@/lib/format";
 import { dateInput, firstIssue, formToObject, money, optionalDate, optionalText, type FormState } from "@/lib/forms";
 import { depositCents, lineTotalCents, orderTotalsCents } from "@/lib/orders";
@@ -56,8 +56,9 @@ const OrderSchema = z.object({
 
 // Studio order numbers are sequential (e.g. 252909 -> 252910)
 async function nextOrderNumber(tx: Prisma.TransactionClient): Promise<string> {
+  const table = Prisma.raw(`"${await currentSchema()}"."Order"`);
   const rows = await tx.$queryRaw<{ max: number | null }[]>`
-    SELECT MAX(number::int) AS max FROM "Order" WHERE number ~ '^[0-9]+$'`;
+    SELECT MAX(number::int) AS max FROM ${table} WHERE number ~ '^[0-9]+$'`;
   return String((rows[0]?.max ?? 0) + 1);
 }
 
@@ -67,8 +68,9 @@ function refresh(orderId: string, buyerId: string) {
   revalidatePath(`/buyers/${buyerId}`);
 }
 
-export async function createOrder(_state: FormState, formData: FormData): Promise<FormState> {
-  await requireUser();
+// The order form (new or edit) as order fields and lines; totals are always computed here,
+// never taken from the browser
+async function parseOrderForm(formData: FormData) {
   const parsed = OrderSchema.safeParse(formToObject(formData));
   if (!parsed.success) return { error: firstIssue(parsed.error) };
   const { items, vatRate, orderDate, deliveryDate, ...rest } = parsed.data;
@@ -77,41 +79,66 @@ export async function createOrder(_state: FormState, formData: FormData): Promis
   const found = await db.product.count({ where: { id: { in: productIds } } });
   if (found !== new Set(productIds).size) return { error: "Κάποιο προϊόν δεν βρέθηκε." };
 
-  // Totals are always computed here, never taken from the browser
   const lines = items.map((i) => ({ ...i, cents: lineTotalCents(i.quantity, i.unitPrice, i.discount / 100) }));
   const totals = orderTotalsCents(lines.map((l) => l.cents), vatRate);
   const depositPercent = await getSetting("order_deposit_percent");
 
+  return {
+    data: {
+      ...rest,
+      orderDate: parseDateInput(orderDate),
+      deliveryDate: deliveryDate ? parseDateInput(deliveryDate) : null,
+      vatRate,
+      netTotal: totals.net / 100,
+      vatAmount: totals.vat / 100,
+      total: totals.total / 100,
+      depositAmount: depositCents(totals.total, depositPercent) / 100,
+    },
+    items: lines.map((l) => ({
+      productId: l.productId || null,
+      description: l.description,
+      color: l.color,
+      finish: l.finish,
+      quantity: l.quantity,
+      unitPrice: Math.round(l.unitPrice * 100) / 100,
+      discountPercent: l.discount / 100,
+      lineTotal: l.cents / 100,
+    })),
+  };
+}
+
+export async function createOrder(_state: FormState, formData: FormData): Promise<FormState> {
+  await requireUser();
+  const form = await parseOrderForm(formData);
+  if ("error" in form) return { error: form.error };
+
   const order = await db.$transaction(async (tx) =>
     tx.order.create({
-      data: {
-        ...rest,
-        number: await nextOrderNumber(tx),
-        orderDate: parseDateInput(orderDate),
-        deliveryDate: deliveryDate ? parseDateInput(deliveryDate) : null,
-        vatRate,
-        netTotal: totals.net / 100,
-        vatAmount: totals.vat / 100,
-        total: totals.total / 100,
-        depositAmount: depositCents(totals.total, depositPercent) / 100,
-        items: {
-          create: lines.map((l) => ({
-            productId: l.productId || null,
-            description: l.description,
-            color: l.color,
-            finish: l.finish,
-            quantity: l.quantity,
-            unitPrice: Math.round(l.unitPrice * 100) / 100,
-            discountPercent: l.discount / 100,
-            lineTotal: l.cents / 100,
-          })),
-        },
-      },
+      data: { ...form.data, number: await nextOrderNumber(tx), items: { create: form.items } },
     }),
   );
   revalidatePath("/orders");
   revalidatePath(`/buyers/${order.buyerId}`);
   redirect(`/orders/${order.id}`);
+}
+
+// Replaces the order's buyer, lines, dates etc.; number, payments, invoice and notes stay
+export async function updateOrder(orderId: string, _state: FormState, formData: FormData): Promise<FormState> {
+  await requireUser();
+  const form = await parseOrderForm(formData);
+  if ("error" in form) return { error: form.error };
+
+  const before = await db.order.findUnique({ where: { id: orderId }, select: { buyerId: true } });
+  if (!before) return { error: "Η παραγγελία δεν βρέθηκε." };
+
+  const order = await db.order.update({
+    where: { id: orderId },
+    data: { ...form.data, items: { deleteMany: {}, create: form.items } },
+  });
+  refresh(orderId, order.buyerId);
+  if (before.buyerId !== order.buyerId) revalidatePath(`/buyers/${before.buyerId}`);
+  revalidatePath("/products", "layout");
+  redirect(`/orders/${orderId}`);
 }
 
 const DetailsSchema = z.object({

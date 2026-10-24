@@ -3,7 +3,7 @@
 import bcrypt from "bcryptjs";
 import { redirect } from "next/navigation";
 import * as z from "zod";
-import { db } from "@/lib/db";
+import { clientFor } from "@/lib/db";
 import { createSession, deleteSession } from "@/lib/session";
 
 const LoginSchema = z.object({
@@ -23,14 +23,15 @@ export async function login(_state: LoginState, formData: FormData): Promise<Log
     return { error: parsed.error.issues[0]?.message, email };
   }
 
-  const user = await db.user.findUnique({ where: { email: parsed.data.email } });
-  const ok = user?.active && (await bcrypt.compare(parsed.data.password, user.passwordHash));
-  if (!user || !ok) {
-    return { error: "Λάθος email ή κωδικός.", email };
+  // Each space has its own logins; the same email may exist in both with different passwords
+  for (const space of ["main", "website"] as const) {
+    const user = await clientFor(space).user.findUnique({ where: { email: parsed.data.email } });
+    if (user?.active && (await bcrypt.compare(parsed.data.password, user.passwordHash))) {
+      await createSession(user.id, user.role, space);
+      redirect("/");
+    }
   }
-
-  await createSession(user.id, user.role);
-  redirect("/");
+  return { error: "Λάθος email ή κωδικός.", email };
 }
 
 export async function logout() {

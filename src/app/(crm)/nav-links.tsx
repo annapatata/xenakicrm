@@ -12,18 +12,17 @@ const LINKS = [
   { href: "/orders", label: "Παραγγελίες" },
   { href: "/products", label: "Προϊόντα" },
   { href: "/display", label: "Έκθεση" },
-  { href: "/money", label: "Οικονομικά", adminOnly: true },
   { href: "/inbox", label: "Εισερχόμενα" },
   { href: "/campaigns", label: "Μαζικά email" },
   { href: "/templates", label: "Πρότυπα email" },
 ];
 
-export function NavLinks({ badges = {}, admin = false }: { badges?: Record<string, number>; admin?: boolean }) {
+export function NavLinks({ badges = {} }: { badges?: Record<string, number> }) {
   const pathname = usePathname();
 
   return (
     <nav className="flex flex-col gap-1">
-      {LINKS.filter((link) => admin || !link.adminOnly).map((link) => {
+      {LINKS.map((link) => {
         const active = link.href === "/" ? pathname === "/" : pathname.startsWith(link.href);
         return (
           <Link

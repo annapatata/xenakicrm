@@ -7,8 +7,7 @@ import { depositCents, lineTotalCents, orderTotalsCents } from "@/lib/orders";
 export type ProductOption = { id: string; name: string; retail: string; wholesale: string | null; finish: string | null };
 type SaleType = "WHOLESALE" | "RETAIL";
 
-type Row = {
-  key: number;
+export type ItemRow = {
   productId: string;
   description: string;
   color: string;
@@ -17,6 +16,7 @@ type Row = {
   unitPrice: string;
   discount: string;
 };
+type Row = ItemRow & { key: number };
 
 const money = new Intl.NumberFormat("el-GR", { style: "currency", currency: "EUR" });
 const toNumber = (v: string) => Number(v.replace(",", ".")) || 0;
@@ -41,14 +41,19 @@ export function OrderItemsEditor({
   defaultSaleType,
   defaultVatRate,
   depositPercent,
+  initialItems,
 }: {
   products: ProductOption[];
   colors: string[];
   defaultSaleType: SaleType;
   defaultVatRate: string;
   depositPercent: number;
+  // The lines of an order being edited
+  initialItems?: ItemRow[];
 }) {
-  const [rows, setRows] = useState<Row[]>(() => [emptyRow()]);
+  const [rows, setRows] = useState<Row[]>(() =>
+    initialItems?.length ? initialItems.map((i) => ({ ...i, key: nextKey++ })) : [emptyRow()],
+  );
   const [saleType, setSaleType] = useState<SaleType>(defaultSaleType);
   const [vatRate, setVatRate] = useState(defaultVatRate);
 

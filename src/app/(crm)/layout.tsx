@@ -24,7 +24,6 @@ export default async function CrmLayout({ children }: LayoutProps<"/">) {
           </div>
           <NavLinks
             badges={{ "/inbox": waiting, "/todo": openTasks, "/students": notContacted }}
-            admin={user.role === "ADMIN"}
           />
         </div>
         <div className="border-t border-stone-200 px-3 pt-4 text-sm">

@@ -70,6 +70,9 @@ export default async function OrderPage(props: PageProps<"/orders/[id]">) {
             <a href={`/api/orders/${id}/pdf`} target="_blank" rel="noopener" className={secondaryButtonClass}>
               PDF {order.status === "QUOTE" ? "προσφοράς" : "παραγγελίας"}
             </a>
+            <LinkButton href={`/orders/${id}/edit`} secondary>
+              Επεξεργασία
+            </LinkButton>
             {(order.buyer.email || order.buyer.email2) && (
               <LinkButton href={`/email/new?buyer=${order.buyerId}&order=${id}`} secondary>
                 ✉ Αποστολή με email

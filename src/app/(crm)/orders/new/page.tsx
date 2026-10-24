@@ -1,13 +1,10 @@
-import { ActionForm } from "@/components/action-form";
-import { Field, PageHeader, Select, TextArea } from "@/components/ui";
+import { PageHeader } from "@/components/ui";
 import { requireUser } from "@/lib/dal";
 import { db } from "@/lib/db";
-import { todayInput } from "@/lib/format";
-import { ORDER_STATUS_LABELS } from "@/lib/orders";
 import { getColorSuggestions } from "@/lib/products";
 import { getSetting } from "@/lib/settings";
 import { createOrder } from "../actions";
-import { OrderItemsEditor } from "../order-items-editor";
+import { OrderForm } from "../order-form";
 
 export default async function NewOrderPage(props: PageProps<"/orders/new">) {
   await requireUser();
@@ -31,52 +28,15 @@ export default async function NewOrderPage(props: PageProps<"/orders/new">) {
       {buyers.length === 0 ? (
         <p className="text-stone-600">Προσθέστε πρώτα έναν αγοραστή.</p>
       ) : (
-        <ActionForm action={createOrder} submitLabel="Δημιουργία" className="max-w-6xl space-y-6">
-          <div className="grid gap-4 sm:grid-cols-3">
-            <Select label="Αγοραστής" name="buyerId" required defaultValue={buyerId}>
-              <option value="" disabled>
-                Επιλέξτε...
-              </option>
-              {buyers.map((b) => (
-                <option key={b.id} value={b.id}>
-                  {b.name}
-                  {b.city ? ` · ${b.city}` : ""}
-                </option>
-              ))}
-            </Select>
-            <Field label="Ημερομηνία" name="orderDate" type="date" required defaultValue={todayInput()} />
-            <Select label="Κατάσταση" name="status" defaultValue="QUOTE">
-              {Object.entries(ORDER_STATUS_LABELS).map(([value, label]) => (
-                <option key={value} value={value}>
-                  {label}
-                </option>
-              ))}
-            </Select>
-          </div>
-          <OrderItemsEditor
-            products={products.map((p) => ({
-              id: p.id,
-              name: p.name,
-              retail: p.retailPrice.toString(),
-              wholesale: p.wholesalePrice?.toString() ?? null,
-              finish: p.finish,
-            }))}
-            colors={colors}
-            defaultSaleType={buyer?.saleType ?? "WHOLESALE"}
-            defaultVatRate={buyer ? String(Number(buyer.vatRate)) : "0.24"}
-            depositPercent={depositPercent}
-          />
-          <div className="grid gap-4 sm:grid-cols-3">
-            <Field label="Μέρες παραγωγής" name="productionDays" type="number" min={0} />
-            <Field label="Παράδοση" name="deliveryDate" type="date" />
-            <Field
-              label="Χρόνος παράδοσης"
-              name="deliveryTerms"
-              placeholder="π.χ. 6-12 εργάσιμες από την προκαταβολή"
-            />
-          </div>
-          <TextArea label="Σημειώσεις" name="notes" />
-        </ActionForm>
+        <OrderForm
+          action={createOrder}
+          submitLabel="Δημιουργία"
+          buyers={buyers}
+          products={products}
+          colors={colors}
+          depositPercent={depositPercent}
+          buyerId={buyerId}
+        />
       )}
     </div>
   );
